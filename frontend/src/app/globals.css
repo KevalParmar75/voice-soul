@@ -1,4 +1,15 @@
 :root {
+  --font-anek-latin: "Anek Latin";
+  --font-anek-devanagari: "Anek Devanagari";
+  --font-anek-gujarati: "Anek Gujarati";
+  --font-anek-tamil: "Anek Tamil";
+  --font-anek-telugu: "Anek Telugu";
+  --font-anek-kannada: "Anek Kannada";
+  --font-anek-bangla: "Anek Bangla";
+  --font-anek-malayalam: "Anek Malayalam";
+  --font-anek-gurmukhi: "Anek Gurmukhi";
+  --font-mono: "JetBrains Mono";
+
   --svw-font-sans: var(--font-anek-latin), var(--font-anek-devanagari),
     var(--font-anek-gujarati), var(--font-anek-tamil), var(--font-anek-telugu),
     var(--font-anek-kannada), var(--font-anek-bangla), var(--font-anek-malayalam),
