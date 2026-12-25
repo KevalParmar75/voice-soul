@@ -1,0 +1,37 @@
+# Environment & API keys
+.env
+.env.*
+!.env.example
+
+# Local databases & user data
+backend/data/
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+next-env.d.ts
+
+# Logs & OS / editor junk
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.saptri/
