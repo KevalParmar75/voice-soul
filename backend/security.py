@@ -208,9 +208,18 @@ def safe_httpx_get(
                         raise ValueError(f"Response body exceeded maximum allowed size of {max_bytes} bytes.")
                     chunks.append(chunk)
 
+                # iter_bytes() already decodes content-encoding (gzip/br/deflate);
+                # strip stale encoding/length headers so httpx.Response won't double-decode.
+                cleaned_headers = httpx.Headers(
+                    [
+                        (k, v)
+                        for k, v in resp.headers.multi_items()
+                        if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")
+                    ]
+                )
                 return httpx.Response(
                     status_code=resp.status_code,
-                    headers=resp.headers,
+                    headers=cleaned_headers,
                     content=b"".join(chunks),
                     request=resp.request,
                 )

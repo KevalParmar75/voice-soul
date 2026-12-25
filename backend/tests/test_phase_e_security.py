@@ -130,6 +130,26 @@ class TestSSRFAndSafeFetch(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     security.safe_httpx_get("https://example.com/old", max_bytes=5)
 
+    def test_safe_httpx_get_strips_stale_content_encoding_header(self) -> None:
+        def fake_stream(self_client, method, url, headers=None):
+            return _FakeStreamResponse(
+                200,
+                {
+                    "Content-Type": "text/html; charset=utf-8",
+                    "Content-Encoding": "gzip",
+                    "Content-Length": "4",
+                },
+                b"<html><body>decoded plaintext html</body></html>",
+                url,
+            )
+
+        with patch("security.socket.getaddrinfo", return_value=_fake_addrinfo("93.184.216.34")):
+            with patch.object(httpx.Client, "stream", fake_stream):
+                resp = security.safe_httpx_get("https://example.com/gzip", max_bytes=1024)
+                self.assertEqual(resp.status_code, 200)
+                self.assertNotIn("content-encoding", resp.headers)
+                self.assertIn("decoded plaintext html", resp.text)
+
     def test_extractor_validates_url_before_fetch(self) -> None:
         with patch("security.safe_httpx_get") as mock_get:
             with self.assertRaises(ValueError):
