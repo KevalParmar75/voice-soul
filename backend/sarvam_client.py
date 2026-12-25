@@ -92,63 +92,47 @@ async def generate_answer(
         return data["choices"][0]["message"]["content"].strip()
 
 
-async def structure_site_knowledge(
+def _safe_summary(text: str, max_chars: int = 320) -> str:
+    cleaned = re.sub(r"\s+", " ", text or "").strip()
+    if len(cleaned) <= max_chars:
+        return cleaned
+    window = cleaned[:max_chars]
+    sent_end = max(window.rfind(". "), window.rfind("! "), window.rfind("? "), window.rfind("। "))
+    if sent_end >= max_chars * 0.5:
+        return window[: sent_end + 1].strip()
+    word_end = window.rfind(" ")
+    return (window[:word_end].rstrip(" ,;:-") + "…") if word_end > 0 else window
+
+
+async def _structure_single_page(
+    api_key: str,
     site_name: str,
-    url: str,
-    raw_sections: List[Dict],
-    contact: Optional[Dict] = None,
-    description: str = "",
-) -> Dict:
-    """Use Sarvam 105B once during ingestion to turn raw scraped sections into crisp structured JSON."""
-    fallback_sections = [
-        {
-            "id": f"s{i + 1}",
-            "category": "general",
-            "title": s.get("title", f"Section {i + 1}"),
-            "url": s.get("url", url),
-            "summary": s.get("text", "")[:260],
-            "facts": [],
-            "keywords": list(set(re.findall(r"[a-zA-Z0-9]{3,}", (s.get("title", "") + " " + s.get("text", "")).lower())))[:10],
-            "text": s.get("text", ""),
-        }
-        for i, s in enumerate(raw_sections[:16])
-    ]
-    fallback = {
-        "tagline": description,
-        "keyterms": [site_name],
-        "contact": contact or {"email": None, "socials": {}},
-        "sections": fallback_sections,
-        "faqs": [],
-    }
+    raw_page: Dict,
+) -> Optional[Dict]:
+    """Use Sarvam 105B to produce ONE crisp, deduplicated JSON entry for ONE page."""
+    url = raw_page.get("url", "")
+    title = raw_page.get("title", "Page")
+    content = raw_page.get("content", "")[:4000]
+    faq_cands = raw_page.get("faq_candidates", [])
 
-    api_key = get_api_key()
-    if not api_key or not raw_sections:
-        return fallback
-
-    raw_blob = "\n\n".join(
-        f"## {s.get('title', 'Section')} ({s.get('url', url)})\n{s.get('text', '')[:900]}"
-        for s in raw_sections[:14]
-    )[:10000]
+    faq_hint = ""
+    if faq_cands:
+        faq_hint = "\nDetected Q&A candidates (verify, clean, deduplicate):\n" + json.dumps(faq_cands[:10], ensure_ascii=False)
 
     prompt = (
-        "Convert the following extracted website content into a clean JSON object with this EXACT shape:\n"
+        "Extract clean, concise structured JSON for this SINGLE webpage with this EXACT shape:\n"
         "{\n"
-        '  "tagline": "1 crisp sentence describing what the site/person/company is",\n'
-        '  "keyterms": ["up to 15 important brand, product, project, or proper names"],\n'
-        '  "sections": [\n'
-        "    {\n"
-        '      "id": "s1",\n'
-        '      "category": "about|pricing|projects|features|docs|experience|services|contact|general",\n'
-        '      "title": "short clear heading",\n'
-        '      "url": "source url",\n'
-        '      "summary": "1-2 clean sentences summarizing this section",\n'
-        '      "facts": ["up to 4 crisp bullet facts"],\n'
-        '      "keywords": ["5-8 lowercase search keywords"]\n'
-        "    }\n"
-        "  ],\n"
-        '  "faqs": [{"q": "natural visitor question", "a": "short spoken-friendly answer"}]\n'
+        '  "title": "short clear page title",\n'
+        '  "category": "overview|product|pricing|docs|faq|about|contact|blog|legal|page",\n'
+        '  "summary": "2-3 complete sentences summarizing this page without cutting words",\n'
+        '  "key_points": ["up to 6 crisp, unique bullet facts present on this page"],\n'
+        '  "keywords": ["6-10 lowercase search terms"],\n'
+        '  "faqs": [{"q": "natural visitor question", "a": "short complete spoken-friendly answer"}]\n'
         "}\n"
-        "Rules: Output ONLY valid JSON (no markdown fences). Keep up to 12 sections and up to 6 FAQs. Use only facts present in the text."
+        "IMPORTANT FAQ RULE: Sites rarely use the word 'FAQ'. Extract real Q&A pairs even if labeled "
+        "'Common Questions', 'Got Questions', 'Good to Know', 'Help', 'How it works', 'Need to know', 'Before you start', "
+        "or presented as unlabelled accordions/Q&A blocks. Return [] if the page genuinely has no Q&A content.\n"
+        "Rules: Output ONLY valid JSON (no markdown fences). Zero hallucinations. Do NOT repeat the same fact across summary and key_points unnecessarily."
     )
 
     headers = {
@@ -158,54 +142,130 @@ async def structure_site_knowledge(
     body = {
         "model": "sarvam-105b",
         "messages": [
-            {"role": "system", "content": "You are a precise data extraction engine that returns strictly valid JSON."},
-            {"role": "user", "content": f"Site: {site_name} ({url})\n\nContent:\n{raw_blob}\n\n{prompt}"},
+            {"role": "system", "content": "You are a precise webpage extraction engine that returns strictly valid JSON."},
+            {"role": "user", "content": f"Website: {site_name}\nPage URL: {url}\nPage Title: {title}\n\nContent:\n{content}{faq_hint}\n\n{prompt}"},
         ],
         "temperature": 0.1,
-        "max_tokens": 1800,
+        "max_tokens": 1100,
     }
 
-    try:
-        async with httpx.AsyncClient(timeout=45.0) as client:
-            resp = await client.post(f"{SARVAM_BASE_URL}/v2/chat/completions", headers=headers, json=body)
-            if resp.is_error:
-                return fallback
-            content = resp.json()["choices"][0]["message"]["content"].strip()
-            # Strip optional ```json fences if model adds them
-            content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.IGNORECASE).strip()
-            parsed = json.loads(content)
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        resp = await client.post(f"{SARVAM_BASE_URL}/v2/chat/completions", headers=headers, json=body)
+        if resp.is_error:
+            return None
+        raw = resp.json()["choices"][0]["message"]["content"].strip()
+        raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
+        parsed = json.loads(raw)
 
-        sections = []
-        for i, sec in enumerate(parsed.get("sections", [])[:16]):
-            facts = [str(f) for f in sec.get("facts", []) if f]
-            summary = str(sec.get("summary", "")).strip()
-            combined_text = " ".join([summary] + facts).strip()
-            sections.append({
-                "id": sec.get("id") or f"s{i + 1}",
-                "category": sec.get("category", "general"),
-                "title": sec.get("title", f"Section {i + 1}"),
-                "url": sec.get("url") or url,
-                "summary": summary,
-                "facts": facts,
-                "keywords": [str(k).lower() for k in sec.get("keywords", []) if k],
-                "text": combined_text,
-            })
+    faqs = [
+        {"q": str(f["q"]).strip(), "a": str(f["a"]).strip(), "url": url}
+        for f in parsed.get("faqs", [])[:8]
+        if isinstance(f, dict) and f.get("q") and f.get("a")
+    ]
+    key_points = [str(k).strip() for k in parsed.get("key_points", [])[:8] if k]
+    summary = str(parsed.get("summary") or _safe_summary(content, 360)).strip()
 
+    return {
+        "url": url,
+        "title": str(parsed.get("title") or title).strip(),
+        "category": str(parsed.get("category") or "page").strip().lower(),
+        "summary": summary,
+        "key_points": key_points,
+        "keywords": [str(k).lower().strip() for k in parsed.get("keywords", [])[:12] if k],
+        "faqs": faqs,
+        "text": " ".join([summary] + key_points).strip(),
+    }
+
+
+def _dedupe_faqs(faqs: List[Dict]) -> List[Dict]:
+    seen = set()
+    out: List[Dict] = []
+    for f in faqs:
+        q = str(f.get("q", "")).strip()
+        a = str(f.get("a", "")).strip()
+        if not q or not a:
+            continue
+        key = re.sub(r"\W+", "", q.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"q": q, "a": a, "url": f.get("url", "")})
+    return out
+
+
+async def structure_pages(
+    site_name: str,
+    url: str,
+    raw_pages: List[Dict],
+    contact: Optional[Dict] = None,
+    description: str = "",
+) -> Dict:
+    """Structure ONE crisp JSON object per crawled page — zero cross-page duplication, smart FAQ detection."""
+    import asyncio
+
+    def fallback_page(rp: Dict, idx: int) -> Dict:
+        content = rp.get("content", "")
+        summary = _safe_summary(content, 360)
         faqs = [
-            {"q": str(f["q"]).strip(), "a": str(f["a"]).strip()}
-            for f in parsed.get("faqs", [])[:8]
-            if isinstance(f, dict) and f.get("q") and f.get("a")
+            {"q": f["q"], "a": f["a"], "url": rp.get("url", url)}
+            for f in rp.get("faq_candidates", [])[:8]
+            if f.get("q") and f.get("a")
         ]
-
+        kws = list(
+            dict.fromkeys(
+                re.findall(r"[a-zA-Z0-9]{3,}", (rp.get("title", "") + " " + content[:600]).lower())
+            )
+        )[:10]
         return {
-            "tagline": str(parsed.get("tagline") or description).strip(),
-            "keyterms": [str(k).strip() for k in parsed.get("keyterms", [])[:20] if k],
-            "contact": contact or {"email": None, "socials": {}},
-            "sections": sections if sections else fallback_sections,
+            "id": f"p{idx + 1}",
+            "url": rp.get("url", url),
+            "title": rp.get("title", f"Page {idx + 1}"),
+            "category": "page",
+            "summary": summary,
+            "key_points": [],
+            "keywords": kws,
             "faqs": faqs,
+            "text": content,
         }
-    except Exception:
-        return fallback
+
+    api_key = get_api_key()
+    structured_pages: List[Dict] = []
+
+    if api_key and raw_pages:
+        sem = asyncio.Semaphore(4)
+
+        async def run_one(idx: int, rp: Dict) -> Dict:
+            async with sem:
+                try:
+                    res = await _structure_single_page(api_key, site_name, rp)
+                    if res:
+                        res["id"] = f"p{idx + 1}"
+                        return res
+                except Exception:
+                    pass
+                return fallback_page(rp, idx)
+
+        structured_pages = await asyncio.gather(*(run_one(i, rp) for i, rp in enumerate(raw_pages)))
+    else:
+        structured_pages = [fallback_page(rp, i) for i, rp in enumerate(raw_pages)]
+
+    # Deduplicate FAQs globally across pages & collect keyterms from page titles/keywords
+    all_faqs = _dedupe_faqs([f for p in structured_pages for f in p.get("faqs", [])])
+    keyterms = list(
+        dict.fromkeys(
+            [site_name] + [p["title"] for p in structured_pages if p.get("title")]
+        )
+    )[:25]
+
+    tagline = description.strip() or (structured_pages[0]["summary"] if structured_pages else "")
+
+    return {
+        "tagline": _safe_summary(tagline, 240),
+        "keyterms": keyterms,
+        "contact": contact or {"email": None, "socials": {}},
+        "pages": structured_pages,
+        "faqs": all_faqs,
+    }
 
 
 async def text_to_speech(

@@ -151,7 +151,7 @@ async def create_site(req: CreateSiteRequest, user: Dict = Depends(get_current_u
     site_id = f"{slug}-{uuid.uuid4().hex[:6]}"
     target_url = req.url.strip() or f"https://example.com/{site_id}"
     raw_text = req.raw_text.strip()
-    max_pages = int(os.getenv("MAX_CRAWL_PAGES", "6"))
+    max_pages = int(os.getenv("MAX_CRAWL_PAGES", "25"))
 
     if raw_text:
         extracted = extractor.extract_from_raw_text(raw_text, target_url, req.name.strip())
@@ -167,10 +167,10 @@ async def create_site(req: CreateSiteRequest, user: Dict = Depends(get_current_u
             req.name.strip(),
         )
 
-    structured = await sarvam_client.structure_site_knowledge(
+    structured = await sarvam_client.structure_pages(
         site_name=req.name.strip(),
         url=target_url,
-        raw_sections=extracted.get("sections", []),
+        raw_pages=extracted.get("pages", []),
         contact=extracted.get("contact"),
         description=req.description.strip() or extracted.get("description", ""),
     )
@@ -190,12 +190,15 @@ async def create_site(req: CreateSiteRequest, user: Dict = Depends(get_current_u
         "created_at": datetime.now(timezone.utc).isoformat(),
         "meta": {
             "tagline": structured.get("tagline", ""),
+            "sitemap_found": extracted.get("sitemap_found", False),
+            "pages_discovered": extracted.get("pages_discovered", 1),
             "pages_crawled": extracted.get("pages_crawled", 1),
+            "page_urls": extracted.get("page_urls", []),
             "fetcher": extracted.get("fetcher", "scrapling"),
         },
         "keyterms": structured.get("keyterms", [req.name.strip()]),
         "contact": structured.get("contact", {"email": None, "socials": {}}),
-        "sections": structured.get("sections", []),
+        "pages": structured.get("pages", []),
         "faqs": structured.get("faqs", []),
     }
     return store.save_site(site)

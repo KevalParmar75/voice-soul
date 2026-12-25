@@ -60,6 +60,17 @@ const ACCENT_OPTIONS = [
   { value: "#7c3aed", label: "Violet" },
 ];
 
+export type SiteSection = {
+  id: string;
+  category?: string;
+  title: string;
+  url?: string;
+  summary?: string;
+  facts?: string[];
+  keywords?: string[];
+  text?: string;
+};
+
 export type SiteRecord = {
   id: string;
   name: string;
@@ -71,6 +82,31 @@ export type SiteRecord = {
   theme_color: string;
   position: string;
   created_at?: string;
+  meta?: {
+    tagline?: string;
+    sitemap_found?: boolean;
+    pages_discovered?: number;
+    pages_crawled?: number;
+    page_urls?: string[];
+    fetcher?: string;
+  };
+  keyterms?: string[];
+  contact?: {
+    email?: string | null;
+    socials?: Record<string, string>;
+  };
+  sections?: SiteSection[];
+  pages?: {
+    id: string;
+    url: string;
+    title: string;
+    category?: string;
+    summary?: string;
+    key_points?: string[];
+    keywords?: string[];
+    faqs?: { q: string; a: string; url?: string }[];
+  }[];
+  faqs?: { q: string; a: string; url?: string }[];
   chunks?: { id: string; title: string; url: string; text: string }[];
 };
 

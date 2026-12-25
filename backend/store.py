@@ -140,8 +140,34 @@ def _load_all() -> List[Dict]:
 
 
 def _with_compat_chunks(site: Dict) -> Dict:
-    """Keep `chunks` populated for older UI views while exposing crisp `sections` & `faqs`."""
-    if "chunks" not in site and "sections" in site:
+    """Keep `sections` & `chunks` populated cleanly from page-wise `pages` for UI compatibility."""
+    if "pages" in site and site["pages"]:
+        site = dict(site)
+        if not site.get("sections"):
+            site["sections"] = [
+                {
+                    "id": p.get("id", f"p{i + 1}"),
+                    "category": p.get("category", "page"),
+                    "title": p.get("title", "Page"),
+                    "url": p.get("url", ""),
+                    "summary": p.get("summary", ""),
+                    "facts": p.get("key_points", []),
+                    "keywords": p.get("keywords", []),
+                    "text": p.get("text", p.get("summary", "")),
+                }
+                for i, p in enumerate(site["pages"])
+            ]
+        if not site.get("chunks"):
+            site["chunks"] = [
+                {
+                    "id": p.get("id", f"p{i + 1}"),
+                    "title": p.get("title", "Page"),
+                    "url": p.get("url", ""),
+                    "text": p.get("summary") or p.get("text", ""),
+                }
+                for i, p in enumerate(site["pages"])
+            ]
+    elif "chunks" not in site and "sections" in site:
         site = dict(site)
         site["chunks"] = [
             {
@@ -206,9 +232,9 @@ def _tokenize(text: str) -> set:
 
 
 def retrieve_knowledge(site: Dict, query: str, top_k: int = 4) -> Tuple[List[Dict], List[Dict]]:
-    """Return (top_sections, top_faqs) matching query. Falls back to legacy chunks seamlessly."""
+    """Return (top_pages_or_sections, top_faqs) matching query."""
     tokens = _tokenize(query)
-    items = site.get("sections") or site.get("chunks") or []
+    items = site.get("pages") or site.get("sections") or site.get("chunks") or []
     faqs = site.get("faqs") or []
 
     if not items:
@@ -216,21 +242,22 @@ def retrieve_knowledge(site: Dict, query: str, top_k: int = 4) -> Tuple[List[Dic
     if not tokens:
         return items[:top_k], faqs[:3]
 
-    scored_sections = []
+    scored_items = []
     for item in items:
         title_hit = sum(3 for t in tokens if t in (item.get("title", "")).lower())
         cat_hit = sum(2 for t in tokens if t in (item.get("category", "")).lower())
         kw_set = {k.lower() for k in item.get("keywords", [])}
         kw_hit = sum(2 for t in tokens if t in kw_set)
-        body = (item.get("summary", "") + " " + " ".join(item.get("facts", [])) + " " + item.get("text", "")).lower()
+        bullets = item.get("key_points") or item.get("facts") or []
+        body = (item.get("summary", "") + " " + " ".join(bullets) + " " + item.get("text", "")).lower()
         body_hit = sum(1 for t in tokens if t in body)
         score = title_hit + cat_hit + kw_hit + body_hit
-        scored_sections.append((score, item))
+        scored_items.append((score, item))
 
-    scored_sections.sort(key=lambda x: x[0], reverse=True)
-    best_sections = [s for sc, s in scored_sections[:top_k] if sc > 0]
-    if not best_sections:
-        best_sections = items[: min(top_k, len(items))]
+    scored_items.sort(key=lambda x: x[0], reverse=True)
+    best_items = [s for sc, s in scored_items[:top_k] if sc > 0]
+    if not best_items:
+        best_items = items[: min(top_k, len(items))]
 
     scored_faqs = []
     for f in faqs:
@@ -240,4 +267,4 @@ def retrieve_knowledge(site: Dict, query: str, top_k: int = 4) -> Tuple[List[Dic
     scored_faqs.sort(key=lambda x: x[0], reverse=True)
     best_faqs = [f for sc, f in scored_faqs[:3] if sc > 0]
 
-    return best_sections, best_faqs
+    return best_items, best_faqs
