@@ -71,6 +71,12 @@ export function AppFrame({
                   isSelected={pathname === "/demo"}
                   as={Link}
                 />
+                <TopNavItem
+                  label="Lab"
+                  href="/lab"
+                  isSelected={pathname === "/lab"}
+                  as={Link}
+                />
               </>
             }
             endContent={

@@ -8,8 +8,9 @@ from collections import Counter
 from typing import Dict, List, Optional, Set, Tuple
 from urllib.parse import urljoin, urlparse
 
-import httpx
 from bs4 import BeautifulSoup
+
+import security
 
 SKIP_EXTENSIONS = (
     ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico",
@@ -83,43 +84,69 @@ def _is_crawlable_internal(base_netloc: str, candidate: str) -> bool:
 
 def _fetch_text_sync(url: str, timeout: int = 12) -> Optional[str]:
     try:
-        with httpx.Client(timeout=timeout, follow_redirects=True) as client:
-            resp = client.get(url, headers={"User-Agent": "SarvamVoiceWidgetBot/1.0"})
-            if resp.status_code == 200 and resp.text:
-                return resp.text
+        safe_url = security.validate_public_url(url)
+        resp = security.safe_httpx_get(
+            safe_url,
+            timeout=float(timeout),
+            max_redirects=5,
+            max_bytes=2_000_000,
+            headers={"User-Agent": "SarvamVoiceWidgetBot/1.0"},
+        )
+        if resp.status_code == 200 and resp.text:
+            return resp.text
     except Exception:
         pass
     return None
 
 
 def _fetch_html_sync(url: str, use_browser: bool = False) -> Tuple[str, str]:
+    safe_url = security.validate_public_url(url)
+
     if use_browser:
         try:
             from scrapling.fetchers import DynamicFetcher  # type: ignore
 
-            page = DynamicFetcher.fetch(url, headless=True, network_idle=True, timeout=25000)
+            page = DynamicFetcher.fetch(safe_url, headless=True, network_idle=True, timeout=25000)
+            final_url = getattr(page, "url", None)
+            if isinstance(final_url, str) and final_url:
+                security.validate_public_url(final_url)
             html = getattr(page, "html_content", None) or getattr(page, "body", b"").decode("utf-8", errors="ignore")
             return html, "scrapling-browser"
+        except ValueError:
+            raise
         except Exception:
             pass
 
     try:
         from scrapling.fetchers import Fetcher  # type: ignore
 
-        page = Fetcher.get(url, timeout=15, follow_redirects=True)
+        page = Fetcher.get(safe_url, timeout=15, follow_redirects=False)
+        status = getattr(page, "status", 200)
+        final_url = getattr(page, "url", None)
+        if isinstance(final_url, str) and final_url:
+            security.validate_public_url(final_url)
+        if status in (301, 302, 303, 307, 308):
+            raise RuntimeError("Redirect encountered; falling back to validated HTTP client.")
         html = getattr(page, "html_content", None)
         if not html:
             body = getattr(page, "body", b"")
             html = body.decode("utf-8", errors="ignore") if isinstance(body, (bytes, bytearray)) else str(body)
         if html:
             return html, "scrapling"
+    except ValueError:
+        raise
     except Exception:
         pass
 
-    with httpx.Client(timeout=15.0, follow_redirects=True) as client:
-        resp = client.get(url, headers={"User-Agent": "SarvamVoiceWidgetBot/1.0"})
-        resp.raise_for_status()
-        return resp.text, "httpx"
+    resp = security.safe_httpx_get(
+        safe_url,
+        timeout=15.0,
+        max_redirects=5,
+        max_bytes=2_000_000,
+        headers={"User-Agent": "SarvamVoiceWidgetBot/1.0"},
+    )
+    resp.raise_for_status()
+    return resp.text, "httpx"
 
 
 def _strip_ns(tag: str) -> str:

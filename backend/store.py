@@ -1,12 +1,36 @@
 import json
+import os
 import re
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+import retrieval
+
 DATA_DIR = Path(__file__).parent / "data"
 SITES_DIR = DATA_DIR / "sites"
 LEGACY_SITES_FILE = DATA_DIR / "sites.json"
+
+# Mtime-aware in-memory cache to eliminate redundant disk reads on every voice request
+_site_cache: Dict[str, Tuple[float, Dict]] = {}
+
+
+def _atomic_write_json(path: Path, payload: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.stem}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, ensure_ascii=False)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 DEFAULT_DEMO_SITE = {
     "id": "demo-payflow",
@@ -111,7 +135,7 @@ def _ensure_store() -> None:
     SITES_DIR.mkdir(parents=True, exist_ok=True)
     demo_path = _site_path("demo-payflow")
     if not demo_path.exists():
-        demo_path.write_text(json.dumps(DEFAULT_DEMO_SITE, indent=2, ensure_ascii=False), encoding="utf-8")
+        _atomic_write_json(demo_path, DEFAULT_DEMO_SITE)
 
     # One-time non-destructive migration from legacy single sites.json
     if LEGACY_SITES_FILE.exists():
@@ -123,7 +147,7 @@ def _ensure_store() -> None:
                         continue
                     target = _site_path(sid)
                     if not target.exists():
-                        target.write_text(json.dumps(sdata, indent=2, ensure_ascii=False), encoding="utf-8")
+                        _atomic_write_json(target, sdata)
         except Exception:
             pass
 
@@ -198,9 +222,16 @@ def get_site(site_id: str) -> Optional[Dict]:
     _ensure_store()
     path = _site_path(site_id)
     if not path.exists():
+        _site_cache.pop(site_id, None)
         return None
     try:
-        return _with_compat_chunks(json.loads(path.read_text(encoding="utf-8")))
+        mtime = path.stat().st_mtime
+        cached = _site_cache.get(site_id)
+        if cached and cached[0] == mtime:
+            return dict(cached[1])
+        loaded = _with_compat_chunks(json.loads(path.read_text(encoding="utf-8")))
+        _site_cache[site_id] = (mtime, loaded)
+        return dict(loaded)
     except Exception:
         return None
 
@@ -208,8 +239,13 @@ def get_site(site_id: str) -> Optional[Dict]:
 def save_site(site: Dict) -> Dict:
     _ensure_store()
     path = _site_path(site["id"])
-    path.write_text(json.dumps(site, indent=2, ensure_ascii=False), encoding="utf-8")
-    return _with_compat_chunks(site)
+    _atomic_write_json(path, site)
+    enriched = _with_compat_chunks(site)
+    try:
+        _site_cache[site["id"]] = (path.stat().st_mtime, enriched)
+    except OSError:
+        _site_cache.pop(site["id"], None)
+    return dict(enriched)
 
 
 def delete_site_for_owner(site_id: str, owner_id: str) -> Optional[str]:
@@ -224,47 +260,21 @@ def delete_site_for_owner(site_id: str, owner_id: str) -> Optional[str]:
     if site.get("is_public_demo") or site.get("owner_id") != owner_id:
         return "forbidden"
     path.unlink(missing_ok=True)
+    _site_cache.pop(site_id, None)
     return "deleted"
 
 
-def _tokenize(text: str) -> set:
-    return set(re.findall(r"[a-zA-Z0-9\u0900-\u0DFF]+", (text or "").lower()))
+def retrieve_with_scores(
+    site: Dict,
+    query: str,
+    top_k: int = 4,
+    min_score: Optional[float] = None,
+) -> Dict:
+    """BM25-style scored retrieval with abstention threshold and duplicate suppression."""
+    return retrieval.retrieve(site, query, top_k=top_k, min_score=min_score)
 
 
 def retrieve_knowledge(site: Dict, query: str, top_k: int = 4) -> Tuple[List[Dict], List[Dict]]:
-    """Return (top_pages_or_sections, top_faqs) matching query."""
-    tokens = _tokenize(query)
-    items = site.get("pages") or site.get("sections") or site.get("chunks") or []
-    faqs = site.get("faqs") or []
-
-    if not items:
-        return [], faqs[:3]
-    if not tokens:
-        return items[:top_k], faqs[:3]
-
-    scored_items = []
-    for item in items:
-        title_hit = sum(3 for t in tokens if t in (item.get("title", "")).lower())
-        cat_hit = sum(2 for t in tokens if t in (item.get("category", "")).lower())
-        kw_set = {k.lower() for k in item.get("keywords", [])}
-        kw_hit = sum(2 for t in tokens if t in kw_set)
-        bullets = item.get("key_points") or item.get("facts") or []
-        body = (item.get("summary", "") + " " + " ".join(bullets) + " " + item.get("text", "")).lower()
-        body_hit = sum(1 for t in tokens if t in body)
-        score = title_hit + cat_hit + kw_hit + body_hit
-        scored_items.append((score, item))
-
-    scored_items.sort(key=lambda x: x[0], reverse=True)
-    best_items = [s for sc, s in scored_items[:top_k] if sc > 0]
-    if not best_items:
-        best_items = items[: min(top_k, len(items))]
-
-    scored_faqs = []
-    for f in faqs:
-        hay = (f.get("q", "") + " " + f.get("a", "")).lower()
-        sc = sum(1 for t in tokens if t in hay)
-        scored_faqs.append((sc, f))
-    scored_faqs.sort(key=lambda x: x[0], reverse=True)
-    best_faqs = [f for sc, f in scored_faqs[:3] if sc > 0]
-
-    return best_items, best_faqs
+    """Backwards-compatible wrapper returning (top_items, top_faqs) above threshold."""
+    result = retrieval.retrieve(site, query, top_k=top_k)
+    return result["items"], result["faqs"]

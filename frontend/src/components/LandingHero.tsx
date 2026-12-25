@@ -7,6 +7,39 @@ import { API_URL } from "./AppProvider";
 
 export type VoiceState = "idle" | "listening" | "processing" | "speaking";
 
+type HistoryTurn = {
+  role: "user" | "assistant";
+  content: string;
+  language_code?: string;
+};
+
+const MAX_RECORDING_MS = 30000;
+const MAX_HISTORY_TURNS = 6;
+const MIME_CANDIDATES = [
+  "audio/webm;codecs=opus",
+  "audio/webm",
+  "audio/mp4",
+];
+
+function pickRecorderMimeType(): string | undefined {
+  if (
+    typeof MediaRecorder === "undefined" ||
+    typeof MediaRecorder.isTypeSupported !== "function"
+  ) {
+    return undefined;
+  }
+  for (const candidate of MIME_CANDIDATES) {
+    if (MediaRecorder.isTypeSupported(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+function audioExtensionForMime(mimeType: string): string {
+  return mimeType.toLowerCase().includes("mp4") ? "mp4" : "webm";
+}
+
 export function LandingHero({
   waveformSlot,
   onVoiceStateChange,
@@ -27,17 +60,29 @@ export function LandingHero({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const maxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
+  const historyRef = useRef<HistoryTurn[]>([]);
+  const mountedRef = useRef(true);
 
   const updateState = useCallback(
     (next: VoiceState) => {
+      if (!mountedRef.current) return;
       setVoiceState(next);
       onVoiceStateChange?.(next);
     },
     [onVoiceStateChange]
   );
+
+  const clearMaxTimer = useCallback(() => {
+    if (maxTimerRef.current !== null) {
+      clearTimeout(maxTimerRef.current);
+      maxTimerRef.current = null;
+    }
+  }, []);
 
   const stopMeter = useCallback(() => {
     if (rafRef.current !== null) {
@@ -52,22 +97,44 @@ export function LandingHero({
   }, [onAudioLevelChange]);
 
   const stopMedia = useCallback(() => {
+    clearMaxTimer();
     stopMeter();
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
-  }, [stopMeter]);
+  }, [clearMaxTimer, stopMeter]);
+
+  const stopAudio = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      stopMedia();
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
+      mountedRef.current = false;
+      if (abortRef.current) {
+        abortRef.current.abort();
+        abortRef.current = null;
       }
+      if (recorderRef.current && recorderRef.current.state === "recording") {
+        recorderRef.current.onstop = null;
+        try {
+          recorderRef.current.stop();
+        } catch {
+          // ignore cleanup errors
+        }
+      }
+      recorderRef.current = null;
+      stopMedia();
+      stopAudio();
     };
-  }, [stopMedia]);
+  }, [stopAudio, stopMedia]);
 
   function startMicMeter(stream: MediaStream) {
     if (!onAudioLevelChange) return;
@@ -120,7 +187,26 @@ export function LandingHero({
     }
   }
 
-  async function sendAudio(blob: Blob) {
+  function pushHistory(role: "user" | "assistant", content: string, lang?: string) {
+    const clean = content.trim();
+    if (!clean) return;
+    const entry: HistoryTurn = { role, content: clean.slice(0, 500) };
+    if (lang && lang !== "unknown") {
+      entry.language_code = lang;
+    }
+    historyRef.current = [...historyRef.current, entry].slice(-MAX_HISTORY_TURNS);
+  }
+
+  async function sendAudio(blob: Blob, ext: string) {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    stopAudio();
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     updateState("processing");
     setStatusText("Listening understood — thinking...");
     setErrorText("");
@@ -129,11 +215,18 @@ export function LandingHero({
       const fd = new FormData();
       fd.append("site_id", "demo-payflow");
       fd.append("language_code", "unknown");
-      fd.append("audio", blob, "hero-voice.webm");
+      fd.append("audio", blob, `hero-voice.${ext}`);
+      if (historyRef.current.length > 0) {
+        fd.append(
+          "conversation_history",
+          JSON.stringify(historyRef.current.slice(-MAX_HISTORY_TURNS))
+        );
+      }
 
       const res = await fetch(`${API_URL}/api/voice-ask`, {
         method: "POST",
         body: fd,
+        signal: controller.signal,
       });
 
       if (!res.ok) {
@@ -142,35 +235,64 @@ export function LandingHero({
       }
 
       const data = await res.json();
-      setTranscript(data.transcript || "");
-      setAnswer(data.answer || "");
+      if (!mountedRef.current || abortRef.current !== controller) return;
+      abortRef.current = null;
+
+      const userText = data.transcript || "";
+      const answerText = data.answer || "";
+      setTranscript(userText);
+      setAnswer(answerText);
+
+      const resolvedLang = data.language_code || undefined;
+      if (userText) pushHistory("user", userText, resolvedLang);
+      if (answerText) pushHistory("assistant", answerText, resolvedLang);
 
       if (data.audio_base64) {
-        const audio = new Audio(`data:audio/wav;base64,${data.audio_base64}`);
-        audioRef.current = audio;
-        updateState("speaking");
-        setStatusText("Speaking reply...");
-        startPlaybackMeter(audio);
-        audio.onended = () => {
-          stopMeter();
-          updateState("idle");
-          setStatusText("Tap the mic to ask another question.");
-        };
-        audio.onerror = () => {
+        try {
+          const audio = new Audio(`data:audio/wav;base64,${data.audio_base64}`);
+          audioRef.current = audio;
+          updateState("speaking");
+          setStatusText("Speaking reply...");
+          startPlaybackMeter(audio);
+          audio.onended = () => {
+            if (audioRef.current !== audio) return;
+            audioRef.current = null;
+            stopMeter();
+            updateState("idle");
+            setStatusText("Tap the mic to ask another question.");
+          };
+          audio.onerror = () => {
+            if (audioRef.current !== audio) return;
+            audioRef.current = null;
+            stopMeter();
+            updateState("idle");
+            setStatusText("Reply ready above (audio playback unavailable).");
+          };
+          await audio.play().catch(() => {
+            if (audioRef.current !== audio) return;
+            audioRef.current = null;
+            stopMeter();
+            updateState("idle");
+            setStatusText("Reply ready above (browser blocked audio playback).");
+          });
+        } catch {
+          stopAudio();
           stopMeter();
           updateState("idle");
           setStatusText("Reply ready above (audio playback unavailable).");
-        };
-        await audio.play().catch(() => {
-          stopMeter();
-          updateState("idle");
-          setStatusText("Reply ready above (browser blocked audio playback).");
-        });
+        }
       } else {
         updateState("idle");
         setStatusText("Reply ready above.");
       }
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      if (!mountedRef.current) return;
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
       stopMeter();
       updateState("idle");
       setStatusText("");
@@ -186,10 +308,7 @@ export function LandingHero({
     setErrorText("");
 
     if (voiceState === "speaking") {
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
+      stopAudio();
       stopMeter();
       updateState("idle");
       setStatusText("Tap the mic to ask another question.");
@@ -197,8 +316,14 @@ export function LandingHero({
     }
 
     if (voiceState === "listening") {
-      recorderRef.current?.stop();
-      stopMedia();
+      clearMaxTimer();
+      try {
+        recorderRef.current?.stop();
+      } catch {
+        stopMedia();
+        updateState("idle");
+        setErrorText("Could not stop recording cleanly. Please try again.");
+      }
       return;
     }
 
@@ -207,7 +332,8 @@ export function LandingHero({
     if (
       typeof navigator === "undefined" ||
       !navigator.mediaDevices ||
-      !navigator.mediaDevices.getUserMedia
+      !navigator.mediaDevices.getUserMedia ||
+      typeof MediaRecorder === "undefined"
     ) {
       setErrorText(
         "Microphone access isn't supported in this browser. Try the Live Demo page to type instead."
@@ -215,32 +341,71 @@ export function LandingHero({
       return;
     }
 
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    stopAudio();
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       chunksRef.current = [];
-      const recorder = new MediaRecorder(stream);
+
+      const chosenMime = pickRecorderMimeType();
+      const recorder = chosenMime
+        ? new MediaRecorder(stream, { mimeType: chosenMime })
+        : new MediaRecorder(stream);
       recorderRef.current = recorder;
 
       recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunksRef.current.push(e.data);
+        if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
+      };
+
+      recorder.onerror = () => {
+        stopMedia();
+        recorderRef.current = null;
+        updateState("idle");
+        setErrorText("Recording failed. Please try again.");
       };
 
       recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+        const effectiveMime =
+          recorder.mimeType || chosenMime || "audio/webm";
+        const ext = audioExtensionForMime(effectiveMime);
+        const blob = new Blob(chunksRef.current, { type: effectiveMime });
+        chunksRef.current = [];
+        recorderRef.current = null;
         stopMedia();
+        if (!mountedRef.current) return;
         if (blob.size < 200) {
           updateState("idle");
           setErrorText("No audio captured. Please tap the mic and speak clearly.");
           return;
         }
-        sendAudio(blob);
+        sendAudio(blob, ext);
       };
 
       recorder.start();
       updateState("listening");
-      setStatusText("Listening... tap again to send.");
+      setStatusText("Listening (max 30s)... tap again to send.");
       startMicMeter(stream);
+
+      maxTimerRef.current = setTimeout(() => {
+        if (recorderRef.current && recorderRef.current.state === "recording") {
+          setStatusText("30s limit reached — sending audio...");
+          try {
+            recorderRef.current.stop();
+          } catch {
+            stopMedia();
+            updateState("idle");
+          }
+        }
+      }, MAX_RECORDING_MS);
     } catch (err) {
       stopMedia();
       updateState("idle");

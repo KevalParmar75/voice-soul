@@ -1,36 +1,84 @@
+import copy
 import hashlib
 import hmac
 import json
+import os
+import re
 import secrets
+import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
+
+import security
 
 DATA_DIR = Path(__file__).parent / "data"
 USERS_FILE = DATA_DIR / "users.json"
 SESSIONS_FILE = DATA_DIR / "sessions.json"
 
+MAX_PASSWORD_LENGTH = 256
+MIN_PASSWORD_LENGTH = 6
+MAX_EMAIL_LENGTH = 254
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+_cache_lock = threading.Lock()
+_json_cache: Dict[Path, Tuple[int, int, Dict]] = {}
+
+
+def _get_session_ttl_seconds() -> int:
+    raw = os.getenv("SESSION_TTL_HOURS", "168").strip()
+    try:
+        hours = float(raw)
+        if hours <= 0:
+            raise ValueError
+    except ValueError:
+        hours = 168.0
+    return int(hours * 3600)
+
 
 def _ensure_files() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     if not USERS_FILE.exists():
-        USERS_FILE.write_text("{}", encoding="utf-8")
+        security.atomic_write_json(USERS_FILE, {})
     if not SESSIONS_FILE.exists():
-        SESSIONS_FILE.write_text("{}", encoding="utf-8")
+        security.atomic_write_json(SESSIONS_FILE, {})
 
 
 def _load_json(path: Path) -> Dict:
     _ensure_files()
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+        stat = path.stat()
+    except OSError:
         return {}
+
+    with _cache_lock:
+        cached = _json_cache.get(path)
+        if cached and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+            return copy.deepcopy(cached[2])
+
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+    except Exception:
+        data = {}
+
+    with _cache_lock:
+        _json_cache[path] = (stat.st_mtime_ns, stat.st_size, copy.deepcopy(data))
+    return data
 
 
 def _save_json(path: Path, data: Dict) -> None:
     _ensure_files()
-    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    security.atomic_write_json(path, data)
+    try:
+        stat = path.stat()
+        with _cache_lock:
+            _json_cache[path] = (stat.st_mtime_ns, stat.st_size, copy.deepcopy(data))
+    except OSError:
+        with _cache_lock:
+            _json_cache.pop(path, None)
 
 
 def hash_password(password: str) -> str:
@@ -60,6 +108,33 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
+_DUMMY_PASSWORD_HASH = hash_password(secrets.token_urlsafe(24))
+
+
+def _parse_iso_utc(raw: Optional[str]) -> Optional[datetime]:
+    if not raw or not isinstance(raw, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def _is_session_expired(sess: Dict, now: datetime, ttl_seconds: int) -> bool:
+    if not isinstance(sess, dict):
+        return True
+    expires_at = _parse_iso_utc(sess.get("expires_at"))
+    if expires_at is not None:
+        return now >= expires_at
+    created_at = _parse_iso_utc(sess.get("created_at"))
+    if created_at is None:
+        return True
+    return now >= (created_at + timedelta(seconds=ttl_seconds))
+
+
 def public_user(user: Dict) -> Dict:
     return {
         "id": user["id"],
@@ -71,10 +146,12 @@ def public_user(user: Dict) -> Dict:
 
 def register_user(email: str, password: str, name: str) -> Dict:
     norm_email = email.strip().lower()
-    if not norm_email or "@" not in norm_email:
+    if not norm_email or len(norm_email) > MAX_EMAIL_LENGTH or not EMAIL_RE.match(norm_email):
         raise ValueError("Please enter a valid email address.")
-    if len(password) < 6:
-        raise ValueError("Password must be at least 6 characters.")
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters.")
+    if len(password) > MAX_PASSWORD_LENGTH:
+        raise ValueError(f"Password must be at most {MAX_PASSWORD_LENGTH} characters.")
     clean_name = name.strip() or norm_email.split("@")[0]
 
     users = _load_json(USERS_FILE)
@@ -97,21 +174,29 @@ def register_user(email: str, password: str, name: str) -> Dict:
 
 def authenticate_user(email: str, password: str) -> Optional[Dict]:
     norm_email = email.strip().lower()
+    if len(password) > MAX_PASSWORD_LENGTH:
+        verify_password("x", _DUMMY_PASSWORD_HASH)
+        return None
     users = _load_json(USERS_FILE)
     for user in users.values():
         if user.get("email") == norm_email:
             if verify_password(password, user.get("password_hash", "")):
                 return user
             return None
+    # Constant-time defense against email enumeration.
+    verify_password(password, _DUMMY_PASSWORD_HASH)
     return None
 
 
 def create_session(user_id: str) -> str:
     token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    ttl_seconds = _get_session_ttl_seconds()
     sessions = _load_json(SESSIONS_FILE)
     sessions[token] = {
         "user_id": user_id,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": now.isoformat(),
+        "expires_at": (now + timedelta(seconds=ttl_seconds)).isoformat(),
     }
     _save_json(SESSIONS_FILE, sessions)
     return token
@@ -128,6 +213,17 @@ def get_user_by_token(token: Optional[str]) -> Optional[Dict]:
     if not token:
         return None
     sessions = _load_json(SESSIONS_FILE)
+    now = datetime.now(timezone.utc)
+    ttl_seconds = _get_session_ttl_seconds()
+
+    expired_tokens = [
+        tok for tok, s in sessions.items() if _is_session_expired(s, now, ttl_seconds)
+    ]
+    if expired_tokens:
+        for tok in expired_tokens:
+            sessions.pop(tok, None)
+        _save_json(SESSIONS_FILE, sessions)
+
     sess = sessions.get(token)
     if not sess:
         return None

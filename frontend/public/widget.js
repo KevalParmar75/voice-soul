@@ -5,11 +5,60 @@
   const scripts = document.querySelectorAll('script[src*="widget.js"]');
   const script = document.currentScript || scripts[scripts.length - 1];
 
+  const MAX_RECORDING_MS = 30000;
+  const MAX_HISTORY_TURNS = 6;
+  const MIME_CANDIDATES = [
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/mp4",
+  ];
+
+  function sanitizeColor(value) {
+    const fallback = "#ea580c";
+    if (!value) return fallback;
+    const trimmed = String(value).trim();
+    if (/^#[0-9a-fA-F]{3,8}$/.test(trimmed)) return trimmed;
+    if (/^(rgb|hsl)a?\(\s*[\d.,%\s/]+\)$/.test(trimmed)) return trimmed;
+    return fallback;
+  }
+
+  function safeExternalUrl(value) {
+    if (!value) return null;
+    try {
+      const parsed = new URL(String(value), window.location.origin);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.href;
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  function pickRecorderMimeType() {
+    if (
+      typeof MediaRecorder === "undefined" ||
+      typeof MediaRecorder.isTypeSupported !== "function"
+    ) {
+      return undefined;
+    }
+    for (let i = 0; i < MIME_CANDIDATES.length; i++) {
+      if (MediaRecorder.isTypeSupported(MIME_CANDIDATES[i])) {
+        return MIME_CANDIDATES[i];
+      }
+    }
+    return undefined;
+  }
+
+  function audioExtensionForMime(mimeType) {
+    return mimeType && mimeType.toLowerCase().includes("mp4") ? "mp4" : "webm";
+  }
+
   const siteId = script?.getAttribute("data-site-id") || "demo-payflow";
   const apiUrl = (
     script?.getAttribute("data-api-url") || "http://localhost:8000"
   ).replace(/\/+$/, "");
-  const themeColor = script?.getAttribute("data-theme-color") || "#ea580c";
+  const themeColor = sanitizeColor(script?.getAttribute("data-theme-color"));
   const position = script?.getAttribute("data-position") || "bottom-right";
   const langs = (script?.getAttribute("data-langs") || "en-IN,hi-IN,ta-IN,te-IN")
     .split(",")
@@ -47,14 +96,17 @@
       @keyframes svw-pop { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
       .svw-head { padding: 14px 16px; background: #16181d; border-bottom: 1px solid #27272a; display: flex; align-items: center; justify-content: space-between; }
       .svw-brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
-      .svw-dot { width: 8px; height: 8px; border-radius: 999px; background: ${themeColor}; box-shadow: 0 0 10px ${themeColor}; }
+      .svw-dot { width: 8px; height: 8px; border-radius: 999px; background: ${themeColor}; box-shadow: 0 0 10px ${themeColor}; transition: background-color 0.2s, box-shadow 0.2s; }
+      .svw-panel[data-state="speaking"] .svw-dot { background: #4fd1c5; box-shadow: 0 0 10px #4fd1c5; }
+      .svw-panel[data-state="recording"] .svw-dot { background: #ef4444; box-shadow: 0 0 10px #ef4444; }
+      .svw-panel[data-state="error"] .svw-dot { background: #f59e0b; box-shadow: 0 0 10px #f59e0b; }
       .svw-close { background: none; border: none; color: #a1a1aa; cursor: pointer; font-size: 18px; line-height: 1; padding: 2px 6px; border-radius: 6px; }
       .svw-close:hover { background: #27272a; color: #fff; }
       .svw-langs { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px; border-bottom: 1px solid #1f2229; }
       .svw-lang { font-size: 11px; padding: 4px 10px; border-radius: 999px; border: 1px solid #27272a; background: #181a20; color: #d4d4d8; cursor: pointer; }
       .svw-lang.active { border-color: ${themeColor}; background: ${themeColor}22; color: #fff; font-weight: 600; }
       .svw-body { padding: 16px; display: flex; flex-direction: column; gap: 10px; max-height: 280px; overflow-y: auto; font-size: 13px; line-height: 1.5; }
-      .svw-msg { padding: 10px 12px; border-radius: 12px; background: #181a20; border: 1px solid #27272a; }
+      .svw-msg { padding: 10px 12px; border-radius: 12px; background: #181a20; border: 1px solid #27272a; white-space: pre-wrap; word-break: break-word; }
       .svw-msg.user { background: ${themeColor}22; border-color: ${themeColor}55; align-self: flex-end; max-width: 90%; }
       .svw-msg.bot { align-self: flex-start; max-width: 95%; }
       .svw-cites { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
@@ -63,28 +115,32 @@
       .svw-foot { padding: 12px 14px; border-top: 1px solid #27272a; display: flex; align-items: center; gap: 8px; background: #16181d; }
       .svw-input { flex: 1; background: #0f1115; border: 1px solid #27272a; color: #f4f4f5; border-radius: 10px; padding: 8px 10px; font-size: 13px; outline: none; }
       .svw-input:focus { border-color: ${themeColor}; }
-      .svw-mic { width: 38px; height: 38px; border-radius: 999px; border: none; background: ${themeColor}; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 16px; transition: transform 0.12s; }
-      .svw-mic:hover { transform: scale(1.05); }
+      .svw-mic { width: 38px; height: 38px; border-radius: 999px; border: none; background: ${themeColor}; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 16px; transition: transform 0.12s, background-color 0.2s, opacity 0.2s; }
+      .svw-mic:hover:not(:disabled) { transform: scale(1.05); }
+      .svw-mic:disabled { opacity: 0.6; cursor: wait; }
       .svw-mic.recording { background: #ef4444; animation: svw-pulse 1s infinite; }
+      .svw-mic.processing { background: #3f3f46; }
+      .svw-mic.speaking { background: #0f766e; }
       @keyframes svw-pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.6); } 50% { box-shadow: 0 0 0 10px rgba(239,68,68,0); } }
       .svw-fab { height: 54px; padding: 0 20px; border-radius: 999px; border: none; background: ${themeColor}; color: #fff; font-weight: 600; font-size: 14px; cursor: pointer; box-shadow: 0 10px 30px ${themeColor}66; display: flex; align-items: center; gap: 8px; transition: transform 0.15s; }
       .svw-fab:hover { transform: translateY(-2px); }
-      .svw-status { font-size: 11px; color: #a1a1aa; padding: 0 16px 8px; }
+      .svw-status { font-size: 11px; color: #a1a1aa; padding: 0 16px 8px; min-height: 16px; }
+      .svw-status.error { color: #fbbf24; }
     </style>
     <div class="svw-root">
-      <div class="svw-panel" id="svw-panel">
+      <div class="svw-panel" id="svw-panel" data-state="idle">
         <div class="svw-head">
           <div class="svw-brand"><span class="svw-dot"></span> Voice Soul</div>
           <button class="svw-close" id="svw-close" aria-label="Close">×</button>
         </div>
         <div class="svw-langs" id="svw-langs"></div>
         <div class="svw-body" id="svw-body">
-          <div class="svw-msg bot">${greeting}</div>
+          <div class="svw-msg bot" id="svw-greeting"></div>
         </div>
-        <div class="svw-status" id="svw-status">Ready · Click mic or type</div>
+        <div class="svw-status" id="svw-status" role="status" aria-live="polite">Ready · Click mic or type</div>
         <div class="svw-foot">
           <input class="svw-input" id="svw-input" type="text" placeholder="Ask a question..." />
-          <button class="svw-mic" id="svw-mic" title="Hold or click to speak">🎤</button>
+          <button class="svw-mic" id="svw-mic" title="Click to speak" aria-label="Start voice recording">🎤</button>
         </div>
       </div>
       <button class="svw-fab" id="svw-fab">
@@ -94,22 +150,107 @@
   `;
 
   let selectedLang = langs[0] || "en-IN";
+  let currentState = "idle"; // idle | recording | processing | speaking | error
   let recorder = null;
+  let activeStream = null;
   let audioChunks = [];
+  let maxRecordTimer = null;
+  let activeAbort = null;
+  let activeAudio = null;
+  let conversationHistory = [];
 
   const panel = shadow.getElementById("svw-panel");
   const fab = shadow.getElementById("svw-fab");
   const closeBtn = shadow.getElementById("svw-close");
   const langsEl = shadow.getElementById("svw-langs");
   const bodyEl = shadow.getElementById("svw-body");
+  const greetingEl = shadow.getElementById("svw-greeting");
   const statusEl = shadow.getElementById("svw-status");
   const inputEl = shadow.getElementById("svw-input");
   const micBtn = shadow.getElementById("svw-mic");
+
+  // Insert greeting strictly as textContent to prevent XSS.
+  greetingEl.textContent = greeting;
+
+  function setState(nextState, statusText) {
+    currentState = nextState;
+    panel.setAttribute("data-state", nextState);
+    micBtn.classList.remove("recording", "processing", "speaking");
+    statusEl.classList.toggle("error", nextState === "error");
+
+    if (nextState === "recording") {
+      micBtn.classList.add("recording");
+      micBtn.disabled = false;
+      micBtn.title = "Click to stop and send";
+      micBtn.setAttribute("aria-label", "Stop recording and send");
+      micBtn.textContent = "⏹";
+    } else if (nextState === "processing") {
+      micBtn.classList.add("processing");
+      micBtn.disabled = true;
+      micBtn.title = "Processing...";
+      micBtn.setAttribute("aria-label", "Processing question");
+      micBtn.textContent = "…";
+    } else if (nextState === "speaking") {
+      micBtn.classList.add("speaking");
+      micBtn.disabled = false;
+      micBtn.title = "Click to stop audio";
+      micBtn.setAttribute("aria-label", "Stop playback");
+      micBtn.textContent = "🔊";
+    } else {
+      micBtn.disabled = false;
+      micBtn.title = "Click to speak";
+      micBtn.setAttribute("aria-label", "Start voice recording");
+      micBtn.textContent = "🎤";
+    }
+
+    if (typeof statusText === "string") {
+      statusEl.textContent = statusText;
+    }
+  }
+
+  function clearMaxRecordTimer() {
+    if (maxRecordTimer !== null) {
+      clearTimeout(maxRecordTimer);
+      maxRecordTimer = null;
+    }
+  }
+
+  function stopActiveStream() {
+    if (activeStream) {
+      activeStream.getTracks().forEach((t) => t.stop());
+      activeStream = null;
+    }
+  }
+
+  function stopActiveAudio() {
+    if (activeAudio) {
+      activeAudio.onended = null;
+      activeAudio.onerror = null;
+      try {
+        activeAudio.pause();
+      } catch (_) {}
+      activeAudio = null;
+    }
+  }
+
+  function pushHistory(role, content, languageCode) {
+    const clean = String(content || "").trim();
+    if (!clean) return;
+    const entry = { role, content: clean.slice(0, 500) };
+    if (languageCode && languageCode !== "unknown") {
+      entry.language_code = languageCode;
+    }
+    conversationHistory.push(entry);
+    if (conversationHistory.length > MAX_HISTORY_TURNS) {
+      conversationHistory = conversationHistory.slice(-MAX_HISTORY_TURNS);
+    }
+  }
 
   function renderLangs() {
     langsEl.innerHTML = "";
     langs.forEach((code) => {
       const btn = document.createElement("button");
+      btn.type = "button";
       btn.className = "svw-lang" + (code === selectedLang ? " active" : "");
       btn.textContent = LANG_LABELS[code] || code;
       btn.onclick = () => {
@@ -125,36 +266,50 @@
     const div = document.createElement("div");
     div.className = "svw-msg " + who;
     div.textContent = text;
-    if (contact && (contact.email || (contact.socials && Object.keys(contact.socials).length))) {
+
+    if (
+      contact &&
+      (contact.email || (contact.socials && Object.keys(contact.socials).length))
+    ) {
       const actions = document.createElement("div");
       actions.className = "svw-cites";
       if (contact.email) {
-        const mail = document.createElement("a");
-        mail.className = "svw-cite";
-        mail.style.background = themeColor;
-        mail.style.color = "#fff";
-        mail.href = `mailto:${contact.email}`;
-        mail.textContent = `Email ${contact.email}`;
-        actions.appendChild(mail);
+        const cleanEmail = String(contact.email).trim();
+        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          const mail = document.createElement("a");
+          mail.className = "svw-cite";
+          mail.style.background = themeColor;
+          mail.style.color = "#fff";
+          mail.href = `mailto:${cleanEmail}`;
+          mail.textContent = `Email ${cleanEmail}`;
+          actions.appendChild(mail);
+        }
       }
       if (contact.socials) {
-        Object.entries(contact.socials).slice(0, 2).forEach(([label, href]) => {
-          const a = document.createElement("a");
-          a.className = "svw-cite";
-          a.href = href;
-          a.target = "_blank";
-          a.rel = "noopener noreferrer";
-          a.textContent = label.charAt(0).toUpperCase() + label.slice(1);
-          actions.appendChild(a);
-        });
+        Object.entries(contact.socials)
+          .slice(0, 2)
+          .forEach(([label, href]) => {
+            const safeHref = safeExternalUrl(href);
+            if (!safeHref) return;
+            const a = document.createElement("a");
+            a.className = "svw-cite";
+            a.href = safeHref;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = label.charAt(0).toUpperCase() + label.slice(1);
+            actions.appendChild(a);
+          });
       }
-      div.appendChild(actions);
+      if (actions.childNodes.length) div.appendChild(actions);
     }
+
     if (citations && citations.length) {
       const cites = document.createElement("div");
       cites.className = "svw-cites";
       citations.forEach((c) => {
-        if (!c.url || String(c.url).startsWith("doc://")) {
+        const rawUrl = c.url ? String(c.url) : "";
+        const safeHref = rawUrl && !rawUrl.startsWith("doc://") ? safeExternalUrl(rawUrl) : null;
+        if (!safeHref) {
           const span = document.createElement("span");
           span.className = "svw-cite";
           span.textContent = c.title || "Document";
@@ -163,7 +318,7 @@
         }
         const a = document.createElement("a");
         a.className = "svw-cite";
-        a.href = c.url;
+        a.href = safeHref;
         a.target = "_blank";
         a.rel = "noopener noreferrer";
         a.textContent = c.title || "Source";
@@ -171,77 +326,224 @@
       });
       div.appendChild(cites);
     }
+
     bodyEl.appendChild(div);
     bodyEl.scrollTop = bodyEl.scrollHeight;
   }
 
-  async function askBackend(formData) {
-    statusEl.textContent = "Listening & thinking...";
+  async function askBackend(formData, submittedText) {
+    // Abort any previous in-flight request
+    if (activeAbort) {
+      activeAbort.abort();
+      activeAbort = null;
+    }
+    stopActiveAudio();
+
+    const controller = new AbortController();
+    activeAbort = controller;
+
+    if (conversationHistory.length > 0) {
+      formData.append(
+        "conversation_history",
+        JSON.stringify(conversationHistory.slice(-MAX_HISTORY_TURNS))
+      );
+    }
+
+    setState("processing", "Listening & thinking...");
+
     try {
       const res = await fetch(`${apiUrl}/api/voice-ask`, {
         method: "POST",
         body: formData,
+        signal: controller.signal,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+
+      if (activeAbort !== controller) return;
+      activeAbort = null;
+
+      const userTurn = data.transcript || submittedText || "";
       if (data.transcript && formData.has("audio")) {
         addMessage(data.transcript, "user");
       }
-      addMessage(data.answer, "bot", data.citations, data.contact);
-      if (data.audio_base64) {
-        const audio = new Audio(`data:audio/wav;base64,${data.audio_base64}`);
-        audio.play().catch(() => {});
-      }
+
+      const answerText = data.answer || "No answer returned.";
+      addMessage(answerText, "bot", data.citations, data.contact);
+
+      const resolvedLang = data.language_code || selectedLang;
+      if (userTurn) pushHistory("user", userTurn, resolvedLang);
+      pushHistory("assistant", answerText, resolvedLang);
+
       const timing = data.latency_ms ? ` · ${data.latency_ms}ms` : "";
-      statusEl.textContent = `Answered (${data.language_code})${timing}`;
+      const baseStatus = `Answered (${resolvedLang})${timing}`;
+
+      if (data.audio_base64) {
+        try {
+          const audio = new Audio(`data:audio/wav;base64,${data.audio_base64}`);
+          activeAudio = audio;
+          setState("speaking", `Speaking (${resolvedLang})${timing}`);
+          audio.onended = () => {
+            if (activeAudio !== audio) return;
+            activeAudio = null;
+            setState("idle", baseStatus);
+          };
+          audio.onerror = () => {
+            if (activeAudio !== audio) return;
+            activeAudio = null;
+            setState("idle", `${baseStatus} · audio unavailable`);
+          };
+          audio.play().catch(() => {
+            if (activeAudio !== audio) return;
+            activeAudio = null;
+            setState("idle", `${baseStatus} · audio blocked`);
+          });
+        } catch (_) {
+          activeAudio = null;
+          setState("idle", `${baseStatus} · audio unavailable`);
+        }
+      } else {
+        setState("idle", baseStatus);
+      }
     } catch (err) {
-      statusEl.textContent = "Connection error — please try again";
+      if (err && err.name === "AbortError") {
+        return;
+      }
+      if (activeAbort === controller) {
+        activeAbort = null;
+      }
+      setState("error", "Connection error — please try again");
       addMessage("Could not reach the voice service right now.", "bot");
     }
   }
 
   fab.onclick = () => panel.classList.toggle("open");
-  closeBtn.onclick = () => panel.classList.remove("open");
+  closeBtn.onclick = () => {
+    panel.classList.remove("open");
+    stopActiveAudio();
+    if (recorder && recorder.state === "recording") {
+      clearMaxRecordTimer();
+      recorder.onstop = () => stopActiveStream();
+      try {
+        recorder.stop();
+      } catch (_) {
+        stopActiveStream();
+      }
+      setState("idle", "Ready · Click mic or type");
+    }
+  };
 
   inputEl.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && inputEl.value.trim()) {
       const text = inputEl.value.trim();
       inputEl.value = "";
+      if (recorder && recorder.state === "recording") {
+        clearMaxRecordTimer();
+        recorder.onstop = () => stopActiveStream();
+        try {
+          recorder.stop();
+        } catch (_) {
+          stopActiveStream();
+        }
+      }
       addMessage(text, "user");
       const fd = new FormData();
       fd.append("site_id", siteId);
       fd.append("language_code", selectedLang);
       fd.append("text_query", text);
-      askBackend(fd);
+      askBackend(fd, text);
     }
   });
 
   micBtn.onclick = async () => {
-    if (recorder && recorder.state === "recording") {
-      recorder.stop();
-      micBtn.classList.remove("recording");
-      statusEl.textContent = "Processing audio...";
+    if (currentState === "speaking") {
+      stopActiveAudio();
+      setState("idle", "Ready · Click mic or type");
       return;
     }
+
+    if (recorder && recorder.state === "recording") {
+      clearMaxRecordTimer();
+      setState("processing", "Processing audio...");
+      try {
+        recorder.stop();
+      } catch (_) {
+        stopActiveStream();
+        setState("error", "Could not finish recording — please try again");
+      }
+      return;
+    }
+
+    if (currentState === "processing") return;
+
+    if (
+      !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setState("error", "Mic not supported here — type your question instead");
+      return;
+    }
+
+    stopActiveAudio();
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      activeStream = stream;
       audioChunks = [];
-      recorder = new MediaRecorder(stream);
-      recorder.ondataavailable = (e) => audioChunks.push(e.data);
+
+      const chosenMime = pickRecorderMimeType();
+      recorder = chosenMime
+        ? new MediaRecorder(stream, { mimeType: chosenMime })
+        : new MediaRecorder(stream);
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) audioChunks.push(e.data);
+      };
+
+      recorder.onerror = () => {
+        clearMaxRecordTimer();
+        stopActiveStream();
+        setState("error", "Recording failed — please try again");
+      };
+
       recorder.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(audioChunks, { type: "audio/webm" });
+        clearMaxRecordTimer();
+        const effectiveMime =
+          (recorder && recorder.mimeType) || chosenMime || "audio/webm";
+        const ext = audioExtensionForMime(effectiveMime);
+        stopActiveStream();
+        const blob = new Blob(audioChunks, { type: effectiveMime });
+        audioChunks = [];
+        if (blob.size < 200) {
+          setState("error", "No audio captured — click mic and speak clearly");
+          return;
+        }
         const fd = new FormData();
         fd.append("site_id", siteId);
         fd.append("language_code", selectedLang);
-        fd.append("audio", blob, "voice.webm");
-        askBackend(fd);
+        fd.append("audio", blob, `voice.${ext}`);
+        askBackend(fd, "");
       };
+
       recorder.start();
-      micBtn.classList.add("recording");
-      statusEl.textContent = "Listening... click mic to stop";
+      setState("recording", "Listening (max 30s)... click mic to stop");
+
+      maxRecordTimer = setTimeout(() => {
+        if (recorder && recorder.state === "recording") {
+          setState("processing", "30s limit reached — sending audio...");
+          try {
+            recorder.stop();
+          } catch (_) {
+            stopActiveStream();
+            setState("error", "Could not stop recording automatically");
+          }
+        }
+      }, MAX_RECORDING_MS);
     } catch (err) {
-      statusEl.textContent = "Mic permission denied — type your question instead";
+      clearMaxRecordTimer();
+      stopActiveStream();
+      setState("error", "Mic permission denied — type your question instead");
     }
   };
 })();

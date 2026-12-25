@@ -3,54 +3,72 @@ import os
 import re
 import time
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import auth
 import extractor
+import multilingual
+import retrieval
 import sarvam_client
+import security
 import store
 
 load_dotenv()
 
-app = FastAPI(title="Sarvam Voice Widget API", version="0.2.0")
 
-cors_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    yield
+    await sarvam_client.close_http_clients()
+
+
+app = FastAPI(title="Voice Soul API", version="0.3.0", lifespan=lifespan)
+
+cors_origins, cors_credentials = security.parse_cors_origins(os.getenv("CORS_ORIGINS", "*"))
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=cors_origins if cors_origins else ["*"],
-    allow_credentials=True,
+    allow_origins=cors_origins,
+    allow_credentials=cors_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
 class RegisterRequest(BaseModel):
-    email: str
-    password: str
-    name: str = ""
+    email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=6, max_length=256)
+    name: str = Field("", max_length=120)
 
 
 class LoginRequest(BaseModel):
-    email: str
-    password: str
+    email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=1, max_length=256)
 
 
 class CreateSiteRequest(BaseModel):
-    name: str
-    url: str = ""
-    description: str = ""
-    raw_text: str = ""
-    languages: List[str] = ["en-IN", "hi-IN", "ta-IN"]
-    voice: str = "ishita_en_customer"
-    greeting: str = "Namaste! Ask me anything about this website."
-    theme_color: str = "#ea580c"
-    position: str = "bottom-right"
+    name: str = Field(..., min_length=1, max_length=120)
+    url: str = Field("", max_length=1000)
+    description: str = Field("", max_length=1000)
+    raw_text: str = Field("", max_length=50000)
+    languages: List[str] = Field(default_factory=lambda: ["en-IN", "hi-IN", "ta-IN"], max_length=12)
+    voice: str = Field("ishita_en_customer", max_length=80)
+    greeting: str = Field("Namaste! Ask me anything about this website.", max_length=300)
+    theme_color: str = Field("#FF8A2A", max_length=20)
+    position: str = Field("bottom-right", pattern="^(bottom-right|bottom-left)$")
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip() or "unknown"
+    return request.client.host if request.client else "unknown"
 
 
 def _extract_bearer(authorization: Optional[str]) -> Optional[str]:
@@ -68,6 +86,15 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> Dict:
     if not user:
         raise HTTPException(status_code=401, detail="Authentication required. Please sign in.")
     return user
+
+
+def _enforce_rate_limit(allowed: bool, retry_after: int, label: str) -> None:
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many {label} requests. Please try again in {retry_after}s.",
+            headers={"Retry-After": str(max(1, retry_after))},
+        )
 
 
 @app.get("/api/health")
@@ -99,7 +126,9 @@ def demo_site():
 # ---------- Auth ----------
 
 @app.post("/api/auth/register")
-def register(req: RegisterRequest):
+def register(req: RegisterRequest, request: Request):
+    allowed, retry = security.check_auth_ip(_client_ip(request))
+    _enforce_rate_limit(allowed, retry, "authentication")
     try:
         user = auth.register_user(req.email, req.password, req.name)
     except ValueError as exc:
@@ -109,7 +138,9 @@ def register(req: RegisterRequest):
 
 
 @app.post("/api/auth/login")
-def login(req: LoginRequest):
+def login(req: LoginRequest, request: Request):
+    allowed, retry = security.check_auth_ip(_client_ip(request))
+    _enforce_rate_limit(allowed, retry, "authentication")
     user = auth.authenticate_user(req.email, req.password)
     if not user:
         raise HTTPException(status_code=401, detail="Invalid email or password.")
@@ -153,13 +184,16 @@ async def create_site(req: CreateSiteRequest, user: Dict = Depends(get_current_u
     site_id = f"{slug}-{uuid.uuid4().hex[:6]}"
     target_url = req.url.strip() or f"https://example.com/{site_id}"
     raw_text = req.raw_text.strip()
-    max_pages = int(os.getenv("MAX_CRAWL_PAGES", "25"))
+    max_pages = min(50, max(1, int(os.getenv("MAX_CRAWL_PAGES", "25"))))
 
     if raw_text:
         extracted = extractor.extract_from_raw_text(raw_text, target_url, req.name.strip())
     elif req.url.strip():
         try:
-            extracted = await extractor.crawl_website(req.url.strip(), max_pages=max_pages)
+            safe_url = security.validate_public_url(req.url.strip())
+            extracted = await extractor.crawl_website(safe_url, max_pages=max_pages)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Failed to extract URL: {exc}")
     else:
@@ -220,15 +254,21 @@ async def upload_document(
         raise HTTPException(status_code=403, detail="You do not have access to this widget.")
 
     file_bytes = await file.read()
-    if not file_bytes:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
-    if len(file_bytes) > 15 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="File must be under 15 MB.")
+    try:
+        security.validate_document_upload(
+            filename=file.filename or "document.pdf",
+            content_type=file.content_type or "",
+            data=file_bytes,
+            max_bytes=15 * 1024 * 1024,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
+    safe_name = security.sanitize_filename(file.filename or "document.pdf")
     try:
         doc_text = await sarvam_client.parse_document_ai(
             file_bytes=file_bytes,
-            filename=file.filename or "document.pdf",
+            filename=safe_name,
             content_type=file.content_type or "application/pdf",
         )
     except Exception as exc:
@@ -237,9 +277,9 @@ async def upload_document(
     if not doc_text:
         raise HTTPException(status_code=400, detail="Could not extract any readable text from the document.")
 
-    doc_title = re.sub(r"\.[^.]+$", "", (file.filename or "Document")).replace("_", " ").replace("-", " ").strip()
+    doc_title = re.sub(r"\.[^.]+$", "", safe_name).replace("_", " ").replace("-", " ").strip()
     raw_doc_page = {
-        "url": f"doc://{file.filename or 'document.pdf'}",
+        "url": f"doc://{safe_name}",
         "title": doc_title or "Uploaded Document",
         "content": doc_text[:6000],
         "source_type": "document-ai",
@@ -258,15 +298,12 @@ async def upload_document(
     pages.append(new_page)
     site["pages"] = pages
 
-    # Merge FAQs & keyterms cleanly
     merged_faqs = list(site.get("faqs") or []) + structured.get("faqs", [])
-    site["faqs"] = sarvam_client._dedupe_faqs(merged_faqs)
+    site["faqs"] = sarvam_client.dedupe_faqs(merged_faqs)
     site["keyterms"] = list(dict.fromkeys(list(site.get("keyterms") or []) + [new_page["title"]]))[:40]
 
-    # Clear cached derived arrays so store.py refreshes them
     site.pop("sections", None)
     site.pop("chunks", None)
-
     return store.save_site(site)
 
 
@@ -284,72 +321,276 @@ def delete_site(site_id: str, user: Dict = Depends(get_current_user)):
 
 @app.post("/api/voice-ask")
 async def voice_ask(
+    request: Request,
     site_id: str = Form(...),
     language_code: str = Form("unknown"),
     text_query: Optional[str] = Form(None),
+    conversation_history: Optional[str] = Form(None),
     audio: Optional[UploadFile] = File(None),
 ):
+    ip = _client_ip(request)
+    ip_ok, ip_retry = security.check_voice_ask_ip(ip)
+    _enforce_rate_limit(ip_ok, ip_retry, "voice")
+
+    site_ok, site_retry = security.check_voice_ask_site(site_id)
+    _enforce_rate_limit(site_ok, site_retry, "site voice")
+
     site = store.get_site(site_id)
     if not site:
         raise HTTPException(status_code=404, detail="Site not found")
 
     t_start = time.perf_counter()
+    stage_ms: Dict[str, int] = {}
+    requested_lang = (language_code or "unknown").strip()[:16]
+    history = multilingual.sanitize_conversation_history(conversation_history, max_turns=6)
+    prev_lang = multilingual.last_language_from_history(history)
+    contact = site.get("contact") or {}
+    has_contact = bool(contact.get("email") or contact.get("socials"))
 
-    if text_query and text_query.strip():
-        transcript = text_query.strip()
-        detected_lang = language_code if language_code != "unknown" else (site.get("languages") or ["en-IN"])[0]
+    # 1. Input acquisition (text or validated audio -> Saaras v4 STT)
+    stt_lang = "unknown"
+    if text_query is not None and text_query.strip():
+        transcript = text_query.strip()[:1000]
+        detected_lang, lang_source = multilingual.detect_script_language(
+            transcript,
+            requested_language=requested_lang,
+            previous_language=prev_lang,
+            supported_languages=site.get("languages"),
+        )
+        stage_ms["stt"] = 0
     elif audio is not None:
         audio_bytes = await audio.read()
-        transcript, detected_lang = await sarvam_client.speech_to_text(
-            audio_bytes=audio_bytes,
-            filename=audio.filename or "audio.webm",
-            content_type=audio.content_type or "audio/webm",
-            language_code=language_code,
-            keyterms=site.get("keyterms"),
+        try:
+            security.validate_audio_upload(
+                filename=audio.filename or "audio.webm",
+                content_type=audio.content_type or "",
+                data=audio_bytes,
+                max_bytes=10 * 1024 * 1024,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+        t_stt = time.perf_counter()
+        try:
+            transcript, stt_lang = await sarvam_client.speech_to_text(
+                audio_bytes=audio_bytes,
+                filename=security.sanitize_filename(audio.filename or "audio.webm"),
+                content_type=audio.content_type or "audio/webm",
+                language_code=requested_lang,
+                keyterms=site.get("keyterms"),
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Speech recognition failed: {exc}")
+        stage_ms["stt"] = int((time.perf_counter() - t_stt) * 1000)
+
+        if not transcript or not transcript.strip():
+            fallback_lang, lang_source = multilingual.detect_script_language(
+                "",
+                requested_language=requested_lang,
+                previous_language=prev_lang,
+                supported_languages=site.get("languages"),
+            )
+            empty_msg = multilingual.localized_message("empty_audio", fallback_lang, site["name"])
+            audio_b64, tts_err = await sarvam_client.safe_text_to_speech(
+                text=empty_msg,
+                language_code=fallback_lang,
+                speaker=site.get("voice", "ishita_en_customer"),
+            )
+            return {
+                "site_id": site_id,
+                "transcript": "",
+                "original_transcript": "",
+                "translated_query": None,
+                "requested_language": requested_lang,
+                "language_code": fallback_lang,
+                "detected_language": fallback_lang,
+                "language_source": lang_source,
+                "answer": empty_msg,
+                "audio_base64": audio_b64,
+                "tts_error": tts_err,
+                "citations": [],
+                "intent": "empty_audio",
+                "needs_human": False,
+                "contact": None,
+                "abstained": True,
+                "injection_blocked": False,
+                "retrieval_score": 0.0,
+                "evidence_count": 0,
+                "prism": {"enabled": False, "in_scope": True, "intent": "empty_audio"},
+                "stage_latency_ms": stage_ms,
+                "latency_ms": int((time.perf_counter() - t_start) * 1000),
+                "mode": "live" if sarvam_client.get_api_key() else "demo",
+            }
+
+        # Confirm script vs STT language cleanly without blindly assuming requested == detected
+        detected_lang = stt_lang if stt_lang and stt_lang != "unknown" else requested_lang
+        script_lang, script_src = multilingual.detect_script_language(
+            transcript,
+            requested_language=detected_lang,
+            previous_language=prev_lang,
+            supported_languages=site.get("languages"),
         )
+        if script_src in ("script", "script+hint") and script_lang != "en-IN":
+            detected_lang, lang_source = script_lang, f"stt+{script_src}"
+        else:
+            detected_lang, lang_source = (detected_lang if detected_lang != "unknown" else script_lang), "stt"
     else:
         raise HTTPException(status_code=400, detail="Provide either audio file or text_query")
 
-    # Run Mayura cross-lingual translation + Sarvam Prism 44ms triage in parallel
-    tagline = (site.get("meta") or {}).get("tagline") or site.get("description", "")
-    needs_translate = bool(detected_lang and not detected_lang.startswith("en"))
-    translate_task = (
-        sarvam_client.translate_text(transcript, target_language_code="en-IN", source_language_code="auto")
-        if needs_translate
-        else asyncio.sleep(0, result=None)
-    )
-    prism_task = sarvam_client.prism_analyze(site["name"], tagline, transcript)
-    translated_query, prism = await asyncio.gather(translate_task, prism_task)
-
-    contact = site.get("contact") or {}
-    if not prism.get("in_scope", True):
-        answer = f"I can help with questions about {site['name']}. Ask me anything related to this website!"
-        audio_b64 = await sarvam_client.text_to_speech(
-            text=answer,
-            language_code=detected_lang,
-            speaker=site.get("voice", "ishita_en_customer"),
-        )
+    def _base_payload(
+        *,
+        answer: str,
+        citations: List[Dict],
+        intent: str,
+        needs_human: bool,
+        show_contact: bool,
+        abstained: bool,
+        injection_blocked: bool,
+        retrieval_score: float,
+        evidence_count: int,
+        prism: Dict,
+        translated_query: Optional[str],
+        audio_b64: Optional[str],
+        tts_err: Optional[str],
+    ) -> Dict:
         return {
             "site_id": site_id,
             "transcript": transcript,
+            "original_transcript": transcript,
             "translated_query": translated_query,
+            "requested_language": requested_lang,
             "language_code": detected_lang,
+            "detected_language": detected_lang,
+            "language_source": lang_source,
             "answer": answer,
             "audio_base64": audio_b64,
-            "citations": [],
-            "intent": prism.get("intent", "off_topic"),
-            "needs_human": False,
-            "contact": None,
+            "tts_error": tts_err,
+            "citations": citations,
+            "intent": intent,
+            "needs_human": needs_human,
+            "contact": contact if show_contact else None,
+            "abstained": abstained,
+            "injection_blocked": injection_blocked,
+            "retrieval_score": retrieval_score,
+            "evidence_count": evidence_count,
             "prism": prism,
+            "stage_latency_ms": stage_ms,
             "latency_ms": int((time.perf_counter() - t_start) * 1000),
             "mode": "live" if sarvam_client.get_api_key() else "demo",
         }
 
-    # Combine original + Mayura-translated English query for sharper retrieval against English sites
-    retrieval_query = f"{transcript} {translated_query}" if translated_query else transcript
-    sections, faqs = store.retrieve_knowledge(site, retrieval_query, top_k=4)
+    # 2. Deterministic prompt-injection guard before touching Prism / LLM
+    is_injected, _inj_reason = retrieval.detect_prompt_injection(transcript)
+    if is_injected:
+        answer = multilingual.localized_message("injection", detected_lang, site["name"])
+        t_tts = time.perf_counter()
+        audio_b64, tts_err = await sarvam_client.safe_text_to_speech(
+            text=answer,
+            language_code=detected_lang,
+            speaker=site.get("voice", "ishita_en_customer"),
+        )
+        stage_ms["tts"] = int((time.perf_counter() - t_tts) * 1000)
+        return _base_payload(
+            answer=answer,
+            citations=[],
+            intent="off_topic",
+            needs_human=False,
+            show_contact=False,
+            abstained=True,
+            injection_blocked=True,
+            retrieval_score=0.0,
+            evidence_count=0,
+            prism={"enabled": False, "in_scope": False, "intent": "off_topic"},
+            translated_query=None,
+            audio_b64=audio_b64,
+            tts_err=tts_err,
+        )
 
-    # Compact stable overview prefix improves Token Factory prompt cache reuse
+    # 3. Parallel Mayura cross-lingual translation + Sarvam Prism triage
+    tagline = (site.get("meta") or {}).get("tagline") or site.get("description", "")
+    needs_translate = bool(detected_lang and not detected_lang.startswith("en"))
+
+    async def timed_translate() -> Optional[str]:
+        if not needs_translate:
+            stage_ms["translate"] = 0
+            return None
+        t0 = time.perf_counter()
+        res = await sarvam_client.translate_text(
+            transcript, target_language_code="en-IN", source_language_code="auto"
+        )
+        stage_ms["translate"] = int((time.perf_counter() - t0) * 1000)
+        return res
+
+    async def timed_prism() -> Dict:
+        t0 = time.perf_counter()
+        res = await sarvam_client.prism_analyze(site["name"], tagline, transcript)
+        stage_ms["prism"] = int((time.perf_counter() - t0) * 1000)
+        return res
+
+    translated_query, prism = await asyncio.gather(timed_translate(), timed_prism())
+
+    if not prism.get("in_scope", True):
+        answer = multilingual.localized_message("no_evidence", detected_lang, site["name"])
+        t_tts = time.perf_counter()
+        audio_b64, tts_err = await sarvam_client.safe_text_to_speech(
+            text=answer,
+            language_code=detected_lang,
+            speaker=site.get("voice", "ishita_en_customer"),
+        )
+        stage_ms["tts"] = int((time.perf_counter() - t_tts) * 1000)
+        return _base_payload(
+            answer=answer,
+            citations=[],
+            intent=prism.get("intent", "off_topic"),
+            needs_human=False,
+            show_contact=False,
+            abstained=True,
+            injection_blocked=False,
+            retrieval_score=0.0,
+            evidence_count=0,
+            prism=prism,
+            translated_query=translated_query,
+            audio_b64=audio_b64,
+            tts_err=tts_err,
+        )
+
+    # 4. BM25 retrieval using original + Mayura-translated English query
+    t_ret = time.perf_counter()
+    retrieval_query = f"{transcript} {translated_query}" if translated_query else transcript
+    ret = store.retrieve_with_scores(site, retrieval_query, top_k=4)
+    stage_ms["retrieval"] = int((time.perf_counter() - t_ret) * 1000)
+
+    sections = ret["items"]
+    faqs = ret["faqs"]
+    top_score = ret["top_score"]
+    wants_contact = bool(prism.get("needs_human") or prism.get("intent") == "contact")
+
+    if not ret["has_sufficient_evidence"] and not (wants_contact and has_contact):
+        answer = multilingual.localized_message("no_evidence", detected_lang, site["name"], contact)
+        t_tts = time.perf_counter()
+        audio_b64, tts_err = await sarvam_client.safe_text_to_speech(
+            text=answer,
+            language_code=detected_lang,
+            speaker=site.get("voice", "ishita_en_customer"),
+        )
+        stage_ms["tts"] = int((time.perf_counter() - t_tts) * 1000)
+        return _base_payload(
+            answer=answer,
+            citations=[],
+            intent=prism.get("intent", "info"),
+            needs_human=has_contact,
+            show_contact=has_contact,
+            abstained=True,
+            injection_blocked=False,
+            retrieval_score=top_score,
+            evidence_count=0,
+            prism=prism,
+            translated_query=translated_query,
+            audio_b64=audio_b64,
+            tts_err=tts_err,
+        )
+
+    # 5. Grounded answer generation (Token Factory stable prefix + multi-turn history)
     all_pages = site.get("pages") or site.get("sections") or []
     overview_lines = [
         f"- {p.get('title', 'Page')}: {p.get('summary', '')}"
@@ -358,7 +599,8 @@ async def voice_ask(
     ]
     full_site_summary = "\n".join(overview_lines)
 
-    answer = await sarvam_client.generate_answer(
+    t_llm = time.perf_counter()
+    raw_answer = await sarvam_client.generate_answer(
         site_name=site["name"],
         query=transcript,
         language_code=detected_lang,
@@ -366,29 +608,40 @@ async def voice_ask(
         faqs=faqs,
         contact=contact,
         full_site_summary=full_site_summary,
+        conversation_history=history,
     )
-    audio_b64 = await sarvam_client.text_to_speech(
+    stage_ms["llm"] = int((time.perf_counter() - t_llm) * 1000)
+
+    abstained = raw_answer.strip() == "[ABSTAIN]" or "[ABSTAIN]" in raw_answer
+    if abstained:
+        answer = multilingual.localized_message("no_evidence", detected_lang, site["name"], contact)
+        citations: List[Dict] = []
+    else:
+        answer = raw_answer
+        citations = retrieval.filter_used_citations(sections, answer, faqs=faqs, max_citations=3)
+
+    # 6. Graceful TTS synthesis (never drops a successful text response!)
+    t_tts = time.perf_counter()
+    audio_b64, tts_err = await sarvam_client.safe_text_to_speech(
         text=answer,
         language_code=detected_lang,
         speaker=site.get("voice", "ishita_en_customer"),
     )
+    stage_ms["tts"] = int((time.perf_counter() - t_tts) * 1000)
 
-    show_contact = bool(prism.get("needs_human") or prism.get("intent") == "contact") and bool(
-        contact.get("email") or contact.get("socials")
+    show_contact = (wants_contact or abstained) and has_contact
+    return _base_payload(
+        answer=answer,
+        citations=citations,
+        intent=prism.get("intent", "info"),
+        needs_human=bool(prism.get("needs_human") or (abstained and has_contact)),
+        show_contact=show_contact,
+        abstained=abstained,
+        injection_blocked=False,
+        retrieval_score=top_score,
+        evidence_count=len(sections) + len(faqs),
+        prism=prism,
+        translated_query=translated_query,
+        audio_b64=audio_b64,
+        tts_err=tts_err,
     )
-
-    return {
-        "site_id": site_id,
-        "transcript": transcript,
-        "translated_query": translated_query,
-        "language_code": detected_lang,
-        "answer": answer,
-        "audio_base64": audio_b64,
-        "citations": [{"title": c["title"], "url": c["url"]} for c in sections],
-        "intent": prism.get("intent", "info"),
-        "needs_human": bool(prism.get("needs_human")),
-        "contact": contact if show_contact else None,
-        "prism": prism,
-        "latency_ms": int((time.perf_counter() - t_start) * 1000),
-        "mode": "live" if sarvam_client.get_api_key() else "demo",
-    }
