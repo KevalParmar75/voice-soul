@@ -13,6 +13,7 @@ Built for the **Sarvam AI Year-End Hackathon (Open Initiative Track)** by **Keva
 | Guide | What it covers |
 | --- | --- |
 | **[User Guide](docs/USER_GUIDE.md)** | Step-by-step walkthrough: creating a private widget, sitemap crawling, Document AI uploads, previewing JSON, embedding on HTML/Next.js/React, Intelligence Lab, and troubleshooting. |
+| **[Use-Case Cookbook](docs/USE_CASES.md)** | Practical blueprints (handicraft shop, clinic, D2C food, coaching, SaaS docs, portfolio) showing what context to add so your voice assistant answers accurately. |
 | **[API Reference](docs/API_REFERENCE.md)** | Complete REST contract matching `backend/main.py` (auth, rate limits, request/response schemas, `curl` examples, and per-site JSON format). |
 | **[Architecture & Security](docs/ARCHITECTURE_AND_SECURITY.md)** | Pipeline design, SSRF/prompt-injection/upload audit, test & benchmark instructions, frontend build notes, limitations, and 3-minute demo script. |
 | **[Offline Benchmark Report](backend/eval/results.md)** | Auto-generated evaluation report from `backend/eval/run_eval.py` (25 multilingual & adversarial cases). |

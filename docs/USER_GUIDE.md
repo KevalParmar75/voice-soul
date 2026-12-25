@@ -2,7 +2,7 @@
 
 This guide walks site owners, developers, and hackathon evaluators through every workflow in **Voice Soul**: creating a private account, indexing a website or PDF, previewing structured knowledge, embedding `widget.js`, probing quality in the Intelligence Lab, and troubleshooting common issues.
 
-For backend endpoint contracts, see [API_REFERENCE.md](API_REFERENCE.md). For system internals and security controls, see [ARCHITECTURE_AND_SECURITY.md](ARCHITECTURE_AND_SECURITY.md).
+For real-world context recipes (handicraft shop, clinic, food brand, coaching, SaaS, portfolio), see [USE_CASES.md](USE_CASES.md). For backend endpoint contracts, see [API_REFERENCE.md](API_REFERENCE.md). For system internals and security controls, see [ARCHITECTURE_AND_SECURITY.md](ARCHITECTURE_AND_SECURITY.md).
 
 ---
 

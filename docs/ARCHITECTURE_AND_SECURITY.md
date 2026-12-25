@@ -1,6 +1,6 @@
 # Voice Soul — Architecture, Security Audit & Hackathon Deliverables
 
-> Related docs: [README](../README.md) · [User Guide](USER_GUIDE.md) · [API Reference](API_REFERENCE.md) · [Offline Benchmark Report](../backend/eval/results.md)
+> Related docs: [README](../README.md) · [User Guide](USER_GUIDE.md) · [Use-Case Cookbook](USE_CASES.md) · [API Reference](API_REFERENCE.md) · [Offline Benchmark Report](../backend/eval/results.md)
 
 ## 1. System Architecture
 
