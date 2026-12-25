@@ -1,16 +1,12 @@
 import { AppFrame } from "@/components/AppFrame";
-import { GettingStartedSection } from "@/components/GettingStartedSection";
-import { HeroSection } from "@/components/HeroSection";
-import { WidgetBuilder } from "@/components/WidgetBuilder";
+import { LandingExperience } from "@/components/LandingExperience";
+import { LegacyHashRedirect } from "@/components/LegacyHashRedirect";
 
 export default function HomePage() {
   return (
     <AppFrame variant="surface">
-      <main className="home-page">
-        <HeroSection />
-        <WidgetBuilder />
-        <GettingStartedSection />
-      </main>
+      <LegacyHashRedirect />
+      <LandingExperience />
     </AppFrame>
   );
 }

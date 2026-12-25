@@ -178,7 +178,7 @@ export default function PreviewSitePage() {
               label="Back to builder"
               variant="secondary"
               size="sm"
-              href="/#builder"
+              href="/builder"
               as={Link}
               icon={<Icon icon={ArrowLeft} size="sm" />}
             />

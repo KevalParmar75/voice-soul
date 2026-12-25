@@ -1,12 +1,10 @@
 import { AppFrame } from "@/components/AppFrame";
-import { DocsSection } from "@/components/DocsSection";
+import { DocsGuide } from "@/components/DocsGuide";
 
 export default function DocsPage() {
   return (
     <AppFrame variant="surface">
-      <main>
-        <DocsSection />
-      </main>
+      <DocsGuide />
     </AppFrame>
   );
 }

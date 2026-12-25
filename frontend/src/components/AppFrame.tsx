@@ -8,7 +8,6 @@ import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack } from "@astryxdesign/core/Stack";
-import { Section } from "@astryxdesign/core/Section";
 import { Text } from "@astryxdesign/core/Text";
 import { TopNav, TopNavHeading, TopNavItem } from "@astryxdesign/core/TopNav";
 import { LogOut, Mic, Moon, Sun } from "lucide-react";
@@ -56,12 +55,14 @@ export function AppFrame({
               <>
                 <TopNavItem
                   label="Builder"
-                  href="/#builder"
+                  href="/builder"
+                  isSelected={pathname === "/builder"}
                   as={Link}
                 />
                 <TopNavItem
-                  label="Guide"
-                  href="/#guide"
+                  label="Docs"
+                  href="/docs"
+                  isSelected={pathname === "/docs"}
                   as={Link}
                 />
                 <TopNavItem
@@ -113,10 +114,11 @@ export function AppFrame({
                       onClick={() => openAuthDialog("login")}
                     />
                     <Button
-                      label="Get started"
+                      label="Create a widget"
                       variant="primary"
                       size="sm"
-                      onClick={() => openAuthDialog("register")}
+                      href="/builder"
+                      as={Link}
                     />
                   </HStack>
                 )}
@@ -127,25 +129,26 @@ export function AppFrame({
       >
         {children}
       </AppShell>
-      <Section variant="transparent" paddingBlock={4} paddingInline={6} dividers={["top"]}>
-        <HStack
-          hAlign="between"
-          vAlign="center"
-          wrap="wrap"
-          gap={3}
-          maxWidth={1080}
-          width="100%"
-          style={{ margin: "0 auto" }}
-        >
-          <Text type="supporting" color="secondary">
-            Copyright 2026 Sarvam AI. All rights reserved.
-          </Text>
-          <HStack gap={4} vAlign="center">
-            <Link className="site-footer-link" href="/docs">Developer docs</Link>
-            <Link className="site-footer-link" href="/demo">Live demo</Link>
-          </HStack>
-        </HStack>
-      </Section>
+
+      <footer className="svw-footer">
+        <div className="svw-footer-inner">
+          <div className="svw-footer-meta">
+            <p className="svw-footer-copy">
+              © 2026 Keval Parmar. All rights reserved.
+            </p>
+            <p className="svw-footer-sub">Built with Sarvam AI</p>
+          </div>
+          <nav className="svw-footer-links" aria-label="Footer">
+            <Link className="svw-footer-link" href="/docs">
+              Developer docs
+            </Link>
+            <Link className="svw-footer-link" href="/demo">
+              Live demo
+            </Link>
+          </nav>
+        </div>
+      </footer>
+
       <AuthDialog />
     </>
   );

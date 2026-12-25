@@ -58,9 +58,23 @@ function getSarvamTheme(slug: ThemeSlug) {
     name: `sarvam-${slug}`,
     extends: themes[slug],
     tokens: {
-      "--color-accent": ["#ea580c", "#fb923c"],
-      "--color-text-accent": ["#c2410c", "#fdba74"],
-      "--color-on-accent": ["#ffffff", "#1c1917"],
+      "--color-background-body": ["#F6F6FB", "#15132B"],
+      "--color-background-surface": ["#FFFFFF", "#1B1836"],
+      "--color-background-card": ["#FFFFFF", "#1B1836"],
+      "--color-background-muted": ["#EBEBF5", "#231F44"],
+      "--color-border": ["#CFCDE3", "#36325F"],
+      "--color-border-emphasized": ["#8D89B5", "#534D8C"],
+      "--color-text-primary": ["#15132B", "#F4F5FA"],
+      "--color-text-secondary": ["#4A476E", "#B9B8D6"],
+      "--color-accent": ["#FF8A2A", "#FF8A2A"],
+      "--color-text-accent": ["#A44200", "#FFA255"],
+      "--color-on-accent": ["#15132B", "#15132B"],
+      "--font-family-body":
+        "var(--font-anek-latin), var(--font-anek-devanagari), var(--font-anek-gujarati), var(--font-anek-tamil), var(--font-anek-telugu), var(--font-anek-kannada), var(--font-anek-bangla), var(--font-anek-malayalam), var(--font-anek-gurmukhi), system-ui, sans-serif",
+      "--font-family-heading":
+        "var(--font-anek-latin), var(--font-anek-devanagari), var(--font-anek-gujarati), var(--font-anek-tamil), var(--font-anek-telugu), var(--font-anek-kannada), var(--font-anek-bangla), var(--font-anek-malayalam), var(--font-anek-gurmukhi), system-ui, sans-serif",
+      "--font-family-code":
+        "var(--font-mono), ui-monospace, SFMono-Regular, monospace",
     },
   });
   brandThemeCache.set(slug, extended);
@@ -84,6 +98,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       window.localStorage.setItem(MODE_STORAGE_KEY, mode);
     }
   }, []);
+
+  useEffect(() => {
+    const resolved =
+      colorMode === "system"
+        ? window.matchMedia("(prefers-color-scheme: light)").matches
+          ? "light"
+          : "dark"
+        : colorMode;
+    document.documentElement.setAttribute("data-svw-mode", resolved);
+  }, [colorMode]);
 
   const openAuthDialog = useCallback((tab: "login" | "register" = "login") => {
     setAuthDialogTab(tab);
@@ -114,6 +138,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const savedMode = window.localStorage.getItem(MODE_STORAGE_KEY) as ColorMode | null;
     if (savedMode === "light" || savedMode === "dark" || savedMode === "system") {
       setColorModeState(savedMode);
+    } else {
+      document.documentElement.setAttribute("data-svw-mode", "dark");
     }
 
     const storedToken = window.localStorage.getItem(TOKEN_STORAGE_KEY);

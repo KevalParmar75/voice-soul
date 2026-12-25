@@ -40,7 +40,7 @@ export default function LoginPage() {
       } else {
         await register(email, password, name);
       }
-      router.push("/#builder");
+      router.push("/builder");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed.");
     } finally {

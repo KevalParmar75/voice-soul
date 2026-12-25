@@ -1,5 +1,7 @@
+import asyncio
 import os
 import re
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
@@ -204,6 +206,70 @@ async def create_site(req: CreateSiteRequest, user: Dict = Depends(get_current_u
     return store.save_site(site)
 
 
+@app.post("/api/sites/{site_id}/documents")
+async def upload_document(
+    site_id: str,
+    file: UploadFile = File(...),
+    user: Dict = Depends(get_current_user),
+):
+    """Parse a PDF/image/brochure via Sarvam Document AI and append it as a clean page in the site's JSON."""
+    site = store.get_site(site_id)
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    if site.get("owner_id") != user["id"]:
+        raise HTTPException(status_code=403, detail="You do not have access to this widget.")
+
+    file_bytes = await file.read()
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(file_bytes) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File must be under 15 MB.")
+
+    try:
+        doc_text = await sarvam_client.parse_document_ai(
+            file_bytes=file_bytes,
+            filename=file.filename or "document.pdf",
+            content_type=file.content_type or "application/pdf",
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+    if not doc_text:
+        raise HTTPException(status_code=400, detail="Could not extract any readable text from the document.")
+
+    doc_title = re.sub(r"\.[^.]+$", "", (file.filename or "Document")).replace("_", " ").replace("-", " ").strip()
+    raw_doc_page = {
+        "url": f"doc://{file.filename or 'document.pdf'}",
+        "title": doc_title or "Uploaded Document",
+        "content": doc_text[:6000],
+        "source_type": "document-ai",
+        "faq_candidates": [],
+    }
+    structured = await sarvam_client.structure_pages(
+        site_name=site["name"],
+        url=raw_doc_page["url"],
+        raw_pages=[raw_doc_page],
+        contact=site.get("contact"),
+    )
+
+    pages = list(site.get("pages") or [])
+    new_page = structured["pages"][0]
+    new_page["id"] = f"p{len(pages) + 1}"
+    pages.append(new_page)
+    site["pages"] = pages
+
+    # Merge FAQs & keyterms cleanly
+    merged_faqs = list(site.get("faqs") or []) + structured.get("faqs", [])
+    site["faqs"] = sarvam_client._dedupe_faqs(merged_faqs)
+    site["keyterms"] = list(dict.fromkeys(list(site.get("keyterms") or []) + [new_page["title"]]))[:40]
+
+    # Clear cached derived arrays so store.py refreshes them
+    site.pop("sections", None)
+    site.pop("chunks", None)
+
+    return store.save_site(site)
+
+
 @app.delete("/api/sites/{site_id}")
 def delete_site(site_id: str, user: Dict = Depends(get_current_user)):
     result = store.delete_site_for_owner(site_id, user["id"])
@@ -227,6 +293,8 @@ async def voice_ask(
     if not site:
         raise HTTPException(status_code=404, detail="Site not found")
 
+    t_start = time.perf_counter()
+
     if text_query and text_query.strip():
         transcript = text_query.strip()
         detected_lang = language_code if language_code != "unknown" else (site.get("languages") or ["en-IN"])[0]
@@ -237,18 +305,67 @@ async def voice_ask(
             filename=audio.filename or "audio.webm",
             content_type=audio.content_type or "audio/webm",
             language_code=language_code,
+            keyterms=site.get("keyterms"),
         )
     else:
         raise HTTPException(status_code=400, detail="Provide either audio file or text_query")
 
-    sections, faqs = store.retrieve_knowledge(site, transcript, top_k=4)
+    # Run Mayura cross-lingual translation + Sarvam Prism 44ms triage in parallel
+    tagline = (site.get("meta") or {}).get("tagline") or site.get("description", "")
+    needs_translate = bool(detected_lang and not detected_lang.startswith("en"))
+    translate_task = (
+        sarvam_client.translate_text(transcript, target_language_code="en-IN", source_language_code="auto")
+        if needs_translate
+        else asyncio.sleep(0, result=None)
+    )
+    prism_task = sarvam_client.prism_analyze(site["name"], tagline, transcript)
+    translated_query, prism = await asyncio.gather(translate_task, prism_task)
+
+    contact = site.get("contact") or {}
+    if not prism.get("in_scope", True):
+        answer = f"I can help with questions about {site['name']}. Ask me anything related to this website!"
+        audio_b64 = await sarvam_client.text_to_speech(
+            text=answer,
+            language_code=detected_lang,
+            speaker=site.get("voice", "ishita_en_customer"),
+        )
+        return {
+            "site_id": site_id,
+            "transcript": transcript,
+            "translated_query": translated_query,
+            "language_code": detected_lang,
+            "answer": answer,
+            "audio_base64": audio_b64,
+            "citations": [],
+            "intent": prism.get("intent", "off_topic"),
+            "needs_human": False,
+            "contact": None,
+            "prism": prism,
+            "latency_ms": int((time.perf_counter() - t_start) * 1000),
+            "mode": "live" if sarvam_client.get_api_key() else "demo",
+        }
+
+    # Combine original + Mayura-translated English query for sharper retrieval against English sites
+    retrieval_query = f"{transcript} {translated_query}" if translated_query else transcript
+    sections, faqs = store.retrieve_knowledge(site, retrieval_query, top_k=4)
+
+    # Compact stable overview prefix improves Token Factory prompt cache reuse
+    all_pages = site.get("pages") or site.get("sections") or []
+    overview_lines = [
+        f"- {p.get('title', 'Page')}: {p.get('summary', '')}"
+        for p in all_pages[:12]
+        if p.get("summary")
+    ]
+    full_site_summary = "\n".join(overview_lines)
+
     answer = await sarvam_client.generate_answer(
         site_name=site["name"],
         query=transcript,
         language_code=detected_lang,
         chunks=sections,
         faqs=faqs,
-        contact=site.get("contact"),
+        contact=contact,
+        full_site_summary=full_site_summary,
     )
     audio_b64 = await sarvam_client.text_to_speech(
         text=answer,
@@ -256,12 +373,22 @@ async def voice_ask(
         speaker=site.get("voice", "ishita_en_customer"),
     )
 
+    show_contact = bool(prism.get("needs_human") or prism.get("intent") == "contact") and bool(
+        contact.get("email") or contact.get("socials")
+    )
+
     return {
         "site_id": site_id,
         "transcript": transcript,
+        "translated_query": translated_query,
         "language_code": detected_lang,
         "answer": answer,
         "audio_base64": audio_b64,
         "citations": [{"title": c["title"], "url": c["url"]} for c in sections],
+        "intent": prism.get("intent", "info"),
+        "needs_human": bool(prism.get("needs_human")),
+        "contact": contact if show_contact else None,
+        "prism": prism,
+        "latency_ms": int((time.perf_counter() - t_start) * 1000),
         "mode": "live" if sarvam_client.get_api_key() else "demo",
     }

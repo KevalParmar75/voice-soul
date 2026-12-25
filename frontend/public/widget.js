@@ -121,17 +121,49 @@
   }
   renderLangs();
 
-  function addMessage(text, who, citations) {
+  function addMessage(text, who, citations, contact) {
     const div = document.createElement("div");
     div.className = "svw-msg " + who;
     div.textContent = text;
+    if (contact && (contact.email || (contact.socials && Object.keys(contact.socials).length))) {
+      const actions = document.createElement("div");
+      actions.className = "svw-cites";
+      if (contact.email) {
+        const mail = document.createElement("a");
+        mail.className = "svw-cite";
+        mail.style.background = themeColor;
+        mail.style.color = "#fff";
+        mail.href = `mailto:${contact.email}`;
+        mail.textContent = `Email ${contact.email}`;
+        actions.appendChild(mail);
+      }
+      if (contact.socials) {
+        Object.entries(contact.socials).slice(0, 2).forEach(([label, href]) => {
+          const a = document.createElement("a");
+          a.className = "svw-cite";
+          a.href = href;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = label.charAt(0).toUpperCase() + label.slice(1);
+          actions.appendChild(a);
+        });
+      }
+      div.appendChild(actions);
+    }
     if (citations && citations.length) {
       const cites = document.createElement("div");
       cites.className = "svw-cites";
       citations.forEach((c) => {
+        if (!c.url || String(c.url).startsWith("doc://")) {
+          const span = document.createElement("span");
+          span.className = "svw-cite";
+          span.textContent = c.title || "Document";
+          cites.appendChild(span);
+          return;
+        }
         const a = document.createElement("a");
         a.className = "svw-cite";
-        a.href = c.url || "#";
+        a.href = c.url;
         a.target = "_blank";
         a.rel = "noopener noreferrer";
         a.textContent = c.title || "Source";
@@ -144,7 +176,7 @@
   }
 
   async function askBackend(formData) {
-    statusEl.textContent = "Thinking with Sarvam AI...";
+    statusEl.textContent = "Listening & thinking...";
     try {
       const res = await fetch(`${apiUrl}/api/voice-ask`, {
         method: "POST",
@@ -155,15 +187,16 @@
       if (data.transcript && formData.has("audio")) {
         addMessage(data.transcript, "user");
       }
-      addMessage(data.answer, "bot", data.citations);
+      addMessage(data.answer, "bot", data.citations, data.contact);
       if (data.audio_base64) {
         const audio = new Audio(`data:audio/wav;base64,${data.audio_base64}`);
         audio.play().catch(() => {});
       }
-      statusEl.textContent = `Answered (${data.language_code}) · ${data.mode} mode`;
+      const timing = data.latency_ms ? ` · ${data.latency_ms}ms` : "";
+      statusEl.textContent = `Answered (${data.language_code})${timing}`;
     } catch (err) {
-      statusEl.textContent = "Backend unreachable — start FastAPI on " + apiUrl;
-      addMessage("Could not reach the Sarvam backend. Make sure FastAPI is running.", "bot");
+      statusEl.textContent = "Connection error — please try again";
+      addMessage("Could not reach the voice service right now.", "bot");
     }
   }
 

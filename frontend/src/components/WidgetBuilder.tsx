@@ -1,39 +1,41 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
-import { Card } from "@astryxdesign/core/Card";
 import { CodeBlock } from "@astryxdesign/core/CodeBlock";
-import { Divider } from "@astryxdesign/core/Divider";
-import { Grid } from "@astryxdesign/core/Grid";
-import { Heading } from "@astryxdesign/core/Heading";
+import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Icon } from "@astryxdesign/core/Icon";
-import { IconButton } from "@astryxdesign/core/IconButton";
-import { List, ListItem } from "@astryxdesign/core/List";
-import { Section } from "@astryxdesign/core/Section";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { ToggleButton } from "@astryxdesign/core/ToggleButton";
-import { Check, ExternalLink, Lock, Plus, Trash2 } from "lucide-react";
+import {
+  Check,
+  ExternalLink,
+  FileUp,
+  Lock,
+  Mic,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 import { API_URL, useApp } from "./AppProvider";
 
 const ALL_LANGUAGES = [
-  { code: "en-IN", label: "English" },
-  { code: "hi-IN", label: "Hindi" },
-  { code: "ta-IN", label: "Tamil" },
-  { code: "te-IN", label: "Telugu" },
-  { code: "kn-IN", label: "Kannada" },
-  { code: "bn-IN", label: "Bengali" },
-  { code: "ml-IN", label: "Malayalam" },
-  { code: "mr-IN", label: "Marathi" },
-  { code: "gu-IN", label: "Gujarati" },
-  { code: "pa-IN", label: "Punjabi" },
+  { code: "en-IN", label: "English", native: "English" },
+  { code: "hi-IN", label: "Hindi", native: "हिन्दी" },
+  { code: "ta-IN", label: "Tamil", native: "தமிழ்" },
+  { code: "te-IN", label: "Telugu", native: "తెలుగు" },
+  { code: "kn-IN", label: "Kannada", native: "ಕನ್ನಡ" },
+  { code: "bn-IN", label: "Bengali", native: "বাংলা" },
+  { code: "ml-IN", label: "Malayalam", native: "മലയാളം" },
+  { code: "mr-IN", label: "Marathi", native: "मराठी" },
+  { code: "gu-IN", label: "Gujarati", native: "ગુજરાતી" },
+  { code: "pa-IN", label: "Punjabi", native: "ਪੰਜਾਬੀ" },
 ];
 
 const VOICE_OPTIONS = [
@@ -53,10 +55,11 @@ const POSITION_OPTIONS = [
 ];
 
 const ACCENT_OPTIONS = [
-  { value: "#ea580c", label: "Saffron" },
-  { value: "#18181b", label: "Charcoal" },
+  { value: "#FF8A2A", label: "Saffron" },
+  { value: "#ea580c", label: "Deep Saffron" },
+  { value: "#15132B", label: "Indigo" },
+  { value: "#0f766e", label: "Teal" },
   { value: "#2563eb", label: "Blue" },
-  { value: "#059669", label: "Emerald" },
   { value: "#7c3aed", label: "Violet" },
 ];
 
@@ -115,32 +118,59 @@ export function WidgetBuilder() {
 
   const [sites, setSites] = useState<SiteRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [loadingSites, setLoadingSites] = useState(false);
+  const [listError, setListError] = useState("");
 
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [rawText, setRawText] = useState("");
   const [greeting, setGreeting] = useState("Hi! Ask me anything about this website.");
-  const [langs, setLangs] = useState<string[]>(["en-IN", "hi-IN", "ta-IN"]);
+  const [langs, setLangs] = useState<string[]>(["en-IN", "hi-IN", "gu-IN"]);
   const [voice, setVoice] = useState<string>("ishita_en_customer");
   const [position, setPosition] = useState<string>("bottom-right");
-  const [themeColor, setThemeColor] = useState<string>("#ea580c");
+  const [themeColor, setThemeColor] = useState<string>("#FF8A2A");
+
   const [creating, setCreating] = useState(false);
-  const [error, setError] = useState("");
+  const [formError, setFormError] = useState("");
+  const [formSuccess, setFormSuccess] = useState("");
+
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [docStatus, setDocStatus] = useState<{
+    type: "success" | "error";
+    msg: string;
+  } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [pendingDelete, setPendingDelete] = useState<SiteRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const loadMySites = useCallback(async () => {
     if (!user) {
       setSites([]);
       setSelectedId(null);
+      setListError("");
       return;
     }
-    const res = await authFetch("/api/sites");
-    if (res.ok) {
+    setLoadingSites(true);
+    setListError("");
+    try {
+      const res = await authFetch("/api/sites");
+      if (!res.ok) {
+        throw new Error(`Could not load widgets (${res.status}).`);
+      }
       const data = await res.json();
       const list: SiteRecord[] = data.sites || [];
       setSites(list);
       setSelectedId((prev) =>
         prev && list.some((s) => s.id === prev) ? prev : list[0]?.id || null
       );
+    } catch (err) {
+      setListError(
+        err instanceof Error ? err.message : "Could not load your widgets."
+      );
+    } finally {
+      setLoadingSites(false);
     }
   }, [user, authFetch]);
 
@@ -160,9 +190,10 @@ export function WidgetBuilder() {
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    setError("");
+    setFormError("");
+    setFormSuccess("");
     if (!name.trim()) {
-      setError("Enter a name for your site.");
+      setFormError("Enter a name for your site.");
       return;
     }
     setCreating(true);
@@ -190,17 +221,70 @@ export function WidgetBuilder() {
       setRawText("");
       await loadMySites();
       setSelectedId(data.id);
+      setFormSuccess(`Created "${data.name}". Your embed code is ready.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create widget.");
+      setFormError(
+        err instanceof Error ? err.message : "Could not create widget."
+      );
     } finally {
       setCreating(false);
     }
   }
 
-  async function handleDelete(id: string) {
-    const res = await authFetch(`/api/sites/${id}`, { method: "DELETE" });
-    if (res.ok) {
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      const res = await authFetch(`/api/sites/${pendingDelete.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.detail || "Could not delete widget.");
+      }
+      const deletedName = pendingDelete.name;
+      setPendingDelete(null);
+      setFormSuccess(`Deleted "${deletedName}".`);
       await loadMySites();
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : "Could not delete widget."
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function handleDocumentUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !activeSite) return;
+    setUploadingDoc(true);
+    setDocStatus(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await authFetch(`/api/sites/${activeSite.id}/documents`, {
+        method: "POST",
+        body: fd,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || "Could not parse document.");
+      }
+      await loadMySites();
+      setDocStatus({
+        type: "success",
+        msg: `Attached "${file.name}" to ${activeSite.name}.`,
+      });
+    } catch (err) {
+      setDocStatus({
+        type: "error",
+        msg: err instanceof Error ? err.message : "Upload failed.",
+      });
+    } finally {
+      setUploadingDoc(false);
     }
   }
 
@@ -208,92 +292,218 @@ export function WidgetBuilder() {
   const origin =
     typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
 
+  // Keep exact existing embed code format untouched
   const embedSnippet = activeSite
     ? `<script\n  src="${origin}/widget.js"\n  data-site-id="${activeSite.id}"\n  data-api-url="${API_URL}"\n  data-langs="${activeSite.languages.join(",")}"\n  data-theme-color="${activeSite.theme_color}"\n  data-position="${activeSite.position}"\n  data-greeting="${activeSite.greeting}"\n  async\n></script>`
     : "";
 
+  const previewColor = activeSite ? activeSite.theme_color : themeColor;
+  const previewFabText = ["#FF8A2A", "#ffa255", "#4fd1c5"].some(
+    (c) => c.toLowerCase() === previewColor.toLowerCase()
+  )
+    ? "#15132B"
+    : "#F4F5FA";
+  const previewPos = activeSite ? activeSite.position : position;
+  const previewGreeting = activeSite ? activeSite.greeting : greeting;
+  const previewName = activeSite ? activeSite.name : name.trim() || "Your site";
+  const previewLangs = activeSite ? activeSite.languages : langs;
+
   return (
-    <Section variant="muted" paddingBlock={10} paddingInline={6} dividers={["top", "bottom"]}>
-      <VStack
-        gap={6}
-        maxWidth={1080}
-        width="100%"
-        id="builder"
-        style={{ margin: "0 auto", paddingTop: "2rem", paddingBottom: "2rem" }}
-      >
-        <VStack gap={1.5}>
-          <Heading level={2}>Widget builder</Heading>
-          <Text color="secondary">
-            Your websites are private to your account.
-          </Text>
-        </VStack>
+    <section className="svw-builder-page" aria-labelledby="svw-builder-heading">
+      <div className="svw-builder-container">
+        <header className="svw-builder-header">
+          <h1 id="svw-builder-heading" className="svw-section-title">
+            Widget builder
+          </h1>
+          <p className="svw-section-sub">
+            Your websites stay private to your account.
+          </p>
+        </header>
 
         {isLoading ? (
-          <Card padding={6}>
-            <HStack hAlign="center">
-              <Spinner size="md" label="Loading..." />
-            </HStack>
-          </Card>
+          <div className="svw-panel svw-panel--center">
+            <Spinner size="md" label="Checking session..." />
+          </div>
         ) : !user ? (
-          <Card padding={8}>
-            <VStack gap={4} hAlign="center" maxWidth={480} style={{ margin: "0 auto" }}>
-              <Icon icon={Lock} color="accent" size="lg" />
-              <Heading level={3} justify="center">
-                Sign in to create your widget
-              </Heading>
-              <Text color="secondary" justify="center">
-                Each account gets a private workspace so only you can view,
-                preview, and manage the sites you add.
-              </Text>
-              <HStack gap={3} wrap="wrap" hAlign="center">
-                <Button
-                  label="Create account"
-                  variant="primary"
-                  onClick={() => openAuthDialog("register")}
-                />
-                <Button
-                  label="Sign in"
-                  variant="secondary"
-                  onClick={() => openAuthDialog("login")}
-                />
-              </HStack>
-            </VStack>
-          </Card>
+          <div className="svw-panel svw-panel--gate">
+            <Icon icon={Lock} color="accent" size="lg" />
+            <h2 className="svw-panel-title">Sign in to build your widget</h2>
+            <p className="svw-panel-desc">
+              Each account gets a private workspace so only you can view,
+              preview, and delete the sites you add.
+            </p>
+            <HStack gap={3} wrap="wrap" hAlign="center">
+              <Button
+                label="Create account"
+                variant="primary"
+                onClick={() => openAuthDialog("register")}
+              />
+              <Button
+                label="Sign in"
+                variant="secondary"
+                onClick={() => openAuthDialog("login")}
+              />
+            </HStack>
+          </div>
         ) : (
-          <Grid columns={{ minWidth: 340, max: 2 }} gap={6} align="start">
-            <Card padding={6}>
+          <div className="svw-builder-grid">
+            {/* Column 1: Widget list */}
+            <aside className="svw-panel" aria-label="Your widgets">
+              <div className="svw-panel-head">
+                <h2 className="svw-panel-title">Your widgets</h2>
+                <button
+                  type="button"
+                  className="svw-icon-action"
+                  onClick={() => loadMySites()}
+                  aria-label="Refresh widgets"
+                  disabled={loadingSites}
+                >
+                  <RefreshCw size={15} aria-hidden="true" />
+                </button>
+              </div>
+
+              {listError && <Banner status="error" title={listError} />}
+
+              {loadingSites ? (
+                <div className="svw-empty">
+                  <Spinner size="sm" label="Loading widgets..." />
+                </div>
+              ) : sites.length === 0 ? (
+                <div className="svw-empty">
+                  <p className="svw-panel-desc">
+                    No widgets yet. Create your first one in the form.
+                  </p>
+                </div>
+              ) : (
+                <ul className="svw-widget-list">
+                  {sites.map((site) => {
+                    const isSelected = site.id === activeSite?.id;
+                    const pageCount =
+                      site.meta?.pages_crawled || site.pages?.length || site.chunks?.length || 1;
+                    return (
+                      <li
+                        key={site.id}
+                        className={`svw-widget-item ${
+                          isSelected ? "is-selected" : ""
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          className="svw-widget-select"
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            setSelectedId(site.id);
+                            setDocStatus(null);
+                          }}
+                        >
+                          <span className="svw-widget-name">{site.name}</span>
+                          <span className="svw-widget-meta">
+                            {site.languages.length} languages · {pageCount}{" "}
+                            {pageCount === 1 ? "page" : "pages"}
+                          </span>
+                        </button>
+                        <div className="svw-widget-actions">
+                          <Link
+                            href={`/preview/${site.id}`}
+                            className="svw-icon-action"
+                            aria-label={`Preview ${site.name}`}
+                          >
+                            <ExternalLink size={14} aria-hidden="true" />
+                          </Link>
+                          <button
+                            type="button"
+                            className="svw-icon-action is-danger"
+                            aria-label={`Delete ${site.name}`}
+                            onClick={() => {
+                              setDeleteError("");
+                              setPendingDelete(site);
+                            }}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </aside>
+
+            {/* Column 2: Create form */}
+            <div className="svw-panel">
+              <div className="svw-panel-head">
+                <h2 className="svw-panel-title">Create a widget</h2>
+              </div>
+
               <form onSubmit={handleCreate}>
                 <VStack gap={4}>
-                  <Heading level={3}>Add a website</Heading>
-
                   <TextInput
                     label="Site name"
                     value={name}
                     onChange={setName}
-                    placeholder="My portfolio"
+                    placeholder="My website"
                     isRequired
                     width="100%"
                   />
 
-                  <TextInput
-                    type="url"
-                    label="Website URL"
-                    value={url}
-                    onChange={setUrl}
-                    placeholder="https://example.com"
-                    isOptional
-                    width="100%"
-                  />
+                  <fieldset className="svw-fieldset">
+                    <legend className="svw-legend">Content</legend>
+                    <VStack gap={3}>
+                      <TextInput
+                        type="url"
+                        label="Website URL"
+                        value={url}
+                        onChange={setUrl}
+                        placeholder="https://example.com"
+                        isOptional
+                        width="100%"
+                      />
 
-                  <TextArea
-                    label="Or paste content"
-                    value={rawText}
-                    onChange={setRawText}
-                    placeholder="FAQs, pricing, or docs..."
-                    rows={3}
-                    isOptional
-                    width="100%"
-                  />
+                      <TextArea
+                        label="Or paste content"
+                        value={rawText}
+                        onChange={setRawText}
+                        placeholder="FAQs, pricing, or docs..."
+                        rows={3}
+                        isOptional
+                        width="100%"
+                      />
+
+                      <div className="svw-upload-box">
+                        <div className="svw-upload-row">
+                          <div className="svw-upload-copy">
+                            <span className="svw-upload-title">
+                              PDF or image upload
+                            </span>
+                            <span className="svw-upload-hint">
+                              {activeSite
+                                ? `Attaches directly to "${activeSite.name}".`
+                                : "Requires an existing widget. Create one first, then select it on the left to attach a PDF or brochure."}
+                            </span>
+                          </div>
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept=".pdf,.png,.jpg,.jpeg,.webp"
+                            hidden
+                            onChange={handleDocumentUpload}
+                          />
+                          <Button
+                            label={uploadingDoc ? "Uploading…" : "Upload file"}
+                            size="sm"
+                            variant="secondary"
+                            isDisabled={!activeSite}
+                            isLoading={uploadingDoc}
+                            icon={<Icon icon={FileUp} size="xsm" />}
+                            onClick={() => fileInputRef.current?.click()}
+                          />
+                        </div>
+                        {docStatus && (
+                          <Banner status={docStatus.type} title={docStatus.msg} />
+                        )}
+                      </div>
+                    </VStack>
+                  </fieldset>
 
                   <TextInput
                     label="Greeting"
@@ -302,30 +512,36 @@ export function WidgetBuilder() {
                     width="100%"
                   />
 
-                  <VStack gap={2}>
-                    <Text type="label">Languages</Text>
-                    <HStack gap={1.5} wrap="wrap">
+                  <fieldset className="svw-fieldset">
+                    <legend className="svw-legend">Languages</legend>
+                    <div
+                      className="svw-chip-group"
+                      role="group"
+                      aria-label="Supported languages"
+                    >
                       {ALL_LANGUAGES.map((l) => {
-                        const pressed = langs.includes(l.code);
+                        const selected = langs.includes(l.code);
                         return (
-                          <ToggleButton
+                          <button
                             key={l.code}
-                            label={l.label}
-                            size="sm"
-                            isPressed={pressed}
-                            onPressedChange={() => toggleLang(l.code)}
-                            icon={
-                              pressed ? <Icon icon={Check} size="xsm" /> : undefined
-                            }
+                            type="button"
+                            className={`svw-lang-chip ${
+                              selected ? "is-selected" : ""
+                            }`}
+                            aria-pressed={selected}
+                            onClick={() => toggleLang(l.code)}
                           >
-                            {l.label}
-                          </ToggleButton>
+                            {selected && (
+                              <Check size={13} strokeWidth={2.6} aria-hidden="true" />
+                            )}
+                            <span>{l.label}</span>
+                          </button>
                         );
                       })}
-                    </HStack>
-                  </VStack>
+                    </div>
+                  </fieldset>
 
-                  <Grid columns={{ minWidth: 150, max: 2 }} gap={3}>
+                  <div className="svw-form-pair">
                     <Selector
                       label="Voice"
                       options={VOICE_OPTIONS}
@@ -344,7 +560,7 @@ export function WidgetBuilder() {
                       }}
                       width="100%"
                     />
-                  </Grid>
+                  </div>
 
                   <Selector
                     label="Accent color"
@@ -356,7 +572,8 @@ export function WidgetBuilder() {
                     width="100%"
                   />
 
-                  {error && <Banner status="error" title={error} />}
+                  {formError && <Banner status="error" title={formError} />}
+                  {formSuccess && <Banner status="success" title={formSuccess} />}
 
                   <Button
                     type="submit"
@@ -368,67 +585,60 @@ export function WidgetBuilder() {
                   />
                 </VStack>
               </form>
-            </Card>
+            </div>
 
-            <VStack gap={5}>
-              <Card padding={6}>
-                <VStack gap={3}>
-                  <Heading level={3}>Your widgets</Heading>
-                  <Divider />
-                  {sites.length === 0 ? (
-                    <Text color="secondary">
-                      No widgets yet. Add your first site to get an embed tag.
-                    </Text>
-                  ) : (
-                    <List hasDividers edge="outset">
-                      {sites.map((site) => (
-                        <ListItem
-                          key={site.id}
-                          itemKey={site.id}
-                          label={site.name}
-                          description={`${site.languages.length} languages`}
-                          isSelected={site.id === activeSite?.id}
-                          onClick={() => setSelectedId(site.id)}
-                          endContent={
-                            <HStack gap={1} vAlign="center">
-                              <Button
-                                label="Preview"
-                                size="sm"
-                                variant="ghost"
-                                href={`/preview/${site.id}`}
-                                as={Link}
-                                icon={<Icon icon={ExternalLink} size="xsm" />}
-                              />
-                              <IconButton
-                                label={`Delete ${site.name}`}
-                                icon={<Icon icon={Trash2} size="sm" />}
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => handleDelete(site.id)}
-                              />
-                            </HStack>
-                          }
-                        />
-                      ))}
-                    </List>
+            {/* Column 3: Live preview + embed code */}
+            <div className="svw-panel-stack">
+              <div className="svw-panel">
+                <div className="svw-panel-head">
+                  <h2 className="svw-panel-title">Live preview</h2>
+                  {activeSite && (
+                    <Link
+                      href={`/preview/${activeSite.id}`}
+                      className="svw-text-link"
+                    >
+                      Open full preview
+                      <ExternalLink size={13} aria-hidden="true" />
+                    </Link>
                   )}
-                </VStack>
-              </Card>
+                </div>
 
-              {activeSite && (
-                <Card padding={6}>
+                <div className="svw-builder-preview">
+                  <div className="svw-builder-preview-bar">
+                    <span className="svw-mock-url">{previewName}</span>
+                  </div>
+                  <div className="svw-builder-preview-body">
+                    <div className="svw-preview-bubble">
+                      <span className="svw-preview-bubble-lang">
+                        {previewLangs.slice(0, 3).join(" · ")}
+                        {previewLangs.length > 3
+                          ? ` +${previewLangs.length - 3}`
+                          : ""}
+                      </span>
+                      <p className="svw-preview-bubble-text">
+                        {previewGreeting}
+                      </p>
+                    </div>
+
+                    <div
+                      className={`svw-preview-fab ${
+                        previewPos === "bottom-left" ? "is-left" : "is-right"
+                      }`}
+                      style={{ backgroundColor: previewColor, color: previewFabText }}
+                    >
+                      <Mic size={14} strokeWidth={2.3} aria-hidden="true" />
+                      <span>Ask with Voice</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="svw-panel">
+                <div className="svw-panel-head">
+                  <h2 className="svw-panel-title">Embed code</h2>
+                </div>
+                {activeSite ? (
                   <VStack gap={3}>
-                    <HStack hAlign="between" vAlign="center">
-                      <Heading level={3}>Embed code</Heading>
-                      <Button
-                        label="Open preview"
-                        size="sm"
-                        variant="secondary"
-                        href={`/preview/${activeSite.id}`}
-                        as={Link}
-                        icon={<Icon icon={ExternalLink} size="xsm" />}
-                      />
-                    </HStack>
                     <CodeBlock
                       title={activeSite.name}
                       language="html"
@@ -436,13 +646,71 @@ export function WidgetBuilder() {
                       width="100%"
                       hasCopyButton
                     />
+                    <Text type="supporting" color="secondary">
+                      Paste right before <code>&lt;/body&gt;</code> on your website.
+                    </Text>
                   </VStack>
-                </Card>
-              )}
-            </VStack>
-          </Grid>
+                ) : (
+                  <div className="svw-empty">
+                    <p className="svw-panel-desc">
+                      Select or create a widget to copy its embed code.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         )}
-      </VStack>
-    </Section>
+      </div>
+
+      {/* Delete confirmation dialog */}
+      <Dialog
+        isOpen={Boolean(pendingDelete)}
+        onOpenChange={(open) => {
+          if (!open && !deleting) {
+            setPendingDelete(null);
+            setDeleteError("");
+          }
+        }}
+        width={420}
+        purpose="form"
+        padding={5}
+      >
+        <VStack gap={4}>
+          <DialogHeader
+            title="Delete widget?"
+            subtitle={
+              pendingDelete
+                ? `This will permanently remove "${pendingDelete.name}" and its indexed content.`
+                : undefined
+            }
+            onOpenChange={(open) => {
+              if (!open && !deleting) {
+                setPendingDelete(null);
+                setDeleteError("");
+              }
+            }}
+          />
+          {deleteError && <Banner status="error" title={deleteError} />}
+          <HStack gap={2} hAlign="end" wrap="wrap">
+            <Button
+              label="Cancel"
+              variant="secondary"
+              isDisabled={deleting}
+              onClick={() => {
+                setPendingDelete(null);
+                setDeleteError("");
+              }}
+            />
+            <Button
+              label="Delete widget"
+              variant="destructive"
+              isLoading={deleting}
+              onClick={confirmDelete}
+            />
+          </HStack>
+        </VStack>
+      </Dialog>
+    </section>
   );
 }
