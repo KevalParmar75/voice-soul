@@ -45,7 +45,7 @@ export function AppFrame({
             label="Primary navigation"
             heading={
               <TopNavHeading
-                heading="Sarvam Voice"
+                heading="Voice Soul"
                 headingHref="/"
                 logo={<Icon icon={Mic} color="accent" size="md" />}
                 as={Link}

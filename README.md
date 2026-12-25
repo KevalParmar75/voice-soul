@@ -1,4 +1,4 @@
-# Sarvam Voice Widget
+# Voice Soul
 
 A one-line `<script>` embed that adds a **multilingual Indic voice assistant** to any website, powered by **Sarvam AI** (`saaras:v4`, `sarvam-105b-conversations`, `bulbul:v4-flash`) and built with **Astryx** (`@astryxdesign/core` + `@astryxdesign/theme-stone`).
 

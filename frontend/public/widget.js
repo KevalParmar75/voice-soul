@@ -74,7 +74,7 @@
     <div class="svw-root">
       <div class="svw-panel" id="svw-panel">
         <div class="svw-head">
-          <div class="svw-brand"><span class="svw-dot"></span> Sarvam Voice</div>
+          <div class="svw-brand"><span class="svw-dot"></span> Voice Soul</div>
           <button class="svw-close" id="svw-close" aria-label="Close">×</button>
         </div>
         <div class="svw-langs" id="svw-langs"></div>

@@ -6,7 +6,7 @@ import { allFontVariables } from "@/lib/fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Sarvam Voice Widget — One-Line Multilingual Voice Embed",
+  title: "Voice Soul — One-Line Multilingual Voice Embed",
   description:
     "Drop one <script> tag on any website to add a multilingual Indic voice assistant powered by Sarvam AI.",
 };
