@@ -54,7 +54,7 @@ export function LandingHero({
   const dark = colorMode === "dark";
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [statusText, setStatusText] = useState<string>(
-    "Tap the mic to try a voice question."
+    "Tap the mic to ask about Voice Soul."
   );
   const [errorText, setErrorText] = useState<string>("");
   const [transcript, setTranscript] = useState<string>("");
@@ -226,7 +226,7 @@ export function LandingHero({
 
     try {
       const fd = new FormData();
-      fd.append("site_id", "demo-payflow");
+      fd.append("site_id", "voice-soul");
       fd.append("language_code", "unknown");
       fd.append("audio", blob, `hero-voice.${ext}`);
       if (historyRef.current.length > 0) {
@@ -312,8 +312,8 @@ export function LandingHero({
       setStatusText("");
       setErrorText(
         err instanceof Error
-          ? `Could not reach the voice demo: ${err.message}`
-          : "Could not reach the voice demo. Please try again."
+          ? `Could not reach Voice Soul: ${err.message}`
+          : "Could not reach Voice Soul. Please try again."
       );
     }
   }
@@ -445,7 +445,7 @@ export function LandingHero({
       ? "Stop playback"
       : voiceState === "processing"
       ? "Processing question"
-      : "Start voice demo";
+      : "Ask Voice Soul by voice";
 
   return (
     <section className="svw-hero" aria-label="Voice demo hero">
