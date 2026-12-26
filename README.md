@@ -2,7 +2,7 @@
 
 **One `<script>` tag that gives any website a grounded, multilingual Indic voice assistant** — powered end-to-end by **Sarvam AI** (`saaras:v4`, `mayura:v1`, `sarvam-prism`, `sarvam-105b`, `sarvam-105b-conversations`, `bulbul:v4-flash`, and Document AI).
 
-Visitors tap a floating button, ask a question by voice or text in **10 Indian languages** (plus code-switched Hinglish/Gujlish), and hear a concise, cited answer spoken back in their own language — with zero CSS conflicts thanks to Shadow DOM isolation.
+Visitors tap a floating button, ask a question by voice or text in **11 languages** (10 Indian languages and English) (plus code-switched Hinglish/Gujlish), and hear a concise, cited answer spoken back in their own language — with zero CSS conflicts thanks to Shadow DOM isolation.
 
 Built for the **Sarvam AI Year-End Hackathon (Open Initiative Track)** by **Keval Parmar**.
 
@@ -59,6 +59,7 @@ FastAPI Backend (backend/main.py — Voice Soul API v0.3.0)
   ├─ 3. Prompt-Injection Guard  → blocks instruction overrides & XML tag breakouts before LLM
   ├─ 4. Parallel Triage         → Mayura translate-to-EN  ∥  Sarvam Prism (intent / scope / needs_human)
   ├─ 5. Weighted BM25 Retrieval → EN/HI/GU aliases, brand filter, dedupe, RETRIEVAL_MIN_SCORE gate
+  |     On a non-English keyword miss, Sarvam can select relevant site records by meaning.
   ├─ 6. Abstention Gate         → polite localized fallback + contact links when evidence is weak
   ├─ 7. Grounded Generation     → sarvam-105b-conversations (XML evidence + [ABSTAIN] + multi-turn)
   ├─ 8. Citation Verification   → retrieval.filter_used_citations (evidence-matched URLs only)
@@ -73,7 +74,7 @@ Ingestion runs through `POST /api/sites` (SSRF-safe sitemap crawler or pasted te
 
 | Route | Access | Purpose |
 | --- | --- | --- |
-| `/` | Public | Landing page with morphing multilingual ASCII **VOICE** canvas, live hero mic demo, pinned Gujarati example story, interactive 10-language picker, and animated install preview. |
+| `/` | Public | Voice demo, 11-language greeting preview, Gujarati conversation, use cases and installation preview. |
 | `/builder` | Signed-in | 3-column widget workspace: widget list (left), unified Content & style form + Document AI upload (center), live preview link & embed snippet (right). |
 | `/docs` | Public | Copy-ready install guide (HTML, Next.js, React / Vite) and script tag attribute reference. |
 | `/lab` | Public (demo) / Signed-in (own widgets) | Voice Soul Intelligence Lab: single query or 7-case batch probe with scores, citations, flags, stage latency bars, and raw JSON. |
@@ -85,7 +86,7 @@ Ingestion runs through `POST /api/sites` (SSRF-safe sitemap crawler or pasted te
 
 ## Supported Languages & Default Voices
 
-`en-IN` (English · `ishita_en_customer`), `hi-IN` (हिन्दी · `roopa_hi_conversational`), `gu-IN` (ગુજરાતી · `pooja_gu_customer`), `ta-IN` (தமிழ் · `nila_ta_customer`), `te-IN` (తెలుగు · `sravani_te_companion`), `kn-IN` (ಕನ್ನಡ · `sahana_kn_customer`), `bn-IN` (বাংলা · `arnab_bn_conversation`), `mr-IN` (मराठी · `ishita_mr_conversational`), `ml-IN` (മലയാളം · `anagha_ml_companion`), `pa-IN` (ਪੰਜਾਬੀ · `anand_pa_conversation`).
+`en-IN` (English · `ishita_en_customer`), `hi-IN` (हिन्दी · `roopa_hi_conversational`), `gu-IN` (ગુજરાતી · `pooja_gu_customer`), `ta-IN` (தமிழ் · `nila_ta_customer`), `te-IN` (తెలుగు · `sravani_te_companion`), `kn-IN` (ಕನ್ನಡ · `sahana_kn_customer`), `bn-IN` (বাংলা · `arnab_bn_conversation`), `mr-IN` (मराठी · `ishita_mr_conversational`), `ml-IN` (മലയാളം · `anagha_ml_companion`), `pa-IN` (ਪੰਜਾਬੀ · `anand_pa_conversation`), `od-IN` (Odia / ଓଡ଼ିଆ · `ipsita_or_customer`).
 
 When a visitor speaks or types in a different language than the widget's configured default voice, `multilingual.resolve_speaker()` automatically switches to a compatible `bulbul:v4-flash` speaker (keeping `_enhi_` voices for Hindi/English).
 
@@ -111,7 +112,7 @@ voice-soul/
 ├── frontend/
 │   ├── public/widget.js     # Standalone Shadow DOM embed script
 │   ├── src/app/             # Next.js 15 App Router pages (/, /builder, /docs, /lab, /demo, /login, /preview/[siteId])
-│   ├── src/components/      # Astryx-powered UI components + ASCII canvas + Intelligence Lab
+│   ├── src/components/      # Astryx-powered UI components + animated waveform + Intelligence Lab
 │   ├── src/lib/             # Google Fonts link config & Next 15 React.Activity shim
 │   ├── next.config.ts
 │   └── .env.example

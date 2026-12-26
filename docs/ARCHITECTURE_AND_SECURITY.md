@@ -15,6 +15,7 @@
   ├─ 3. Prompt-Injection Guard  → retrieval.detect_prompt_injection (blocks override & XML breakouts)
   ├─ 4. Parallel Triage         → mayura:v1 translate-to-EN  ∥  sarvam-prism (System-1 intent/scope)
   ├─ 5. Weighted BM25 Retrieval → retrieval.retrieve (EN/HI/GU aliases, brand filter, dedupe, threshold)
+  |     On a non-English keyword miss, Sarvam can select relevant site records by meaning.
   ├─ 6. Abstention Gate         → returns polite localized abstention + contact if evidence < threshold
   ├─ 7. Grounded Generation     → sarvam-105b-conversations (delimited XML evidence, cacheable prefix, multi-turn)
   ├─ 8. Citation Verification   → retrieval.filter_used_citations (evidence overlap check)
@@ -29,10 +30,10 @@
 - **Per-site JSON storage:** Atomic temp-file + `fsync` + `os.replace` writes to `backend/data/sites/<site_id>.json` with mtime-aware in-memory caching and non-destructive migration from legacy `sites.json`.
 
 ### Frontend Architecture (`frontend/`)
-- **Framework & UI:** Next.js 15 App Router + React 19 + **Astryx** (`@astryxdesign/core`, `@astryxdesign/theme-neutral`, `@astryxdesign/theme-stone`) with indigo (`#15132B`) / off-white (`#F4F5FA`) / saffron (`#FF8A2A`) / teal (`#4FD1C5` speaking state only) tokens and WCAG AA light mode.
+- The frontend uses Next.js 15 App Router, React 19 and Astryx. The theme defaults to light and saves the visitor’s preference locally.
 - **Typography:** Loads 9 Anek script variants + `JetBrains Mono` via a direct Google Fonts `<link>` (`frontend/src/lib/fonts.ts`) mapped to `:root` CSS variables, avoiding `next/font/google` build-time failures offline and on Vercel.
 - **React 19 / Next.js 15 compatibility:** `frontend/next.config.ts` aliases `@astryxdesign/core/dist/AppShell/appShellActivity.js` to `frontend/src/lib/appShellActivity.tsx` because Next.js 15's bundled React build does not export `React.Activity`.
-- **Signature motion:** Morphing giant ASCII **VOICE** canvas (`ScriptWaveformCanvas.tsx`) cycling across 10 languages (respects `prefers-reduced-motion`, off-screen/visibility pause, DPR cap at 2) plus a GSAP ScrollTrigger pinned Gujarati example story.
+- The homepage combines a WebGL aurora with a canvas waveform that responds to recording and playback. Reduced motion uses a static background and still waveform.
 
 ---
 
@@ -119,7 +120,7 @@ Generated `2026-12-25` on `voice-soul-payflow-benchmark` v`1.0` (`25` cases, `mo
 ---
 
 ## 6. 3-Minute Hackathon Demo Script
-1. **Landing (`/`):** Show the morphing multilingual ASCII **VOICE** background, tap the hero mic, ask *"What are PayFlow's UPI fees?"* in Hindi or Gujarati — show transcript, spoken teal reply, and zero flicker.
+1. On the homepage, tap the mic and ask about PayFlow UPI fees in Hindi or Gujarati. Show the transcript, spoken reply and copy button.
 2. **Builder (`/builder`):** Sign in → show private 3-column workspace, add a URL (sitemap-first crawler) or attach a PDF via **Document AI**, copy the 1-line `<script>` tag.
 3. **Preview (`/preview/[siteId]`):** Open the preview — show crawled pages, structured summaries, auto-extracted FAQs, and raw JSON.
 4. **Intelligence Lab (`/lab`):** Click **Run preset batch (7)** — show EN, HI, GU, Hinglish, unanswerable abstention, human escalation contact handoff, prompt-injection blocking, BM25 scores, citations, and per-stage latency bars live.

@@ -3,7 +3,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
@@ -13,6 +13,29 @@ import sarvam_client  # noqa: E402
 
 
 class TestPhaseCDMultilingualAndPipeline(unittest.TestCase):
+    def test_stt_strips_browser_codec_parameters(self) -> None:
+        response = Mock(is_error=False)
+        response.json.return_value = {"transcript": "Hello", "language_code": "en-IN"}
+        with patch.object(sarvam_client, "get_api_key", return_value="test"), patch.object(
+            sarvam_client, "_post_with_retry", new_callable=AsyncMock, return_value=response
+        ) as post:
+            for mime, expected in [
+                ("audio/webm;codecs=opus", "audio/webm"),
+                ("audio/mp4; codecs=mp4a.40.2", "audio/mp4"),
+                ("audio/wav", "audio/wav"),
+            ]:
+                with self.subTest(mime=mime):
+                    filename = "voice." + expected.split("/")[1]
+                    asyncio.run(sarvam_client.speech_to_text(b"recording", filename, mime))
+                    self.assertEqual(post.await_args.kwargs["files"]["file"], (filename, b"recording", expected))
+
+    def test_odia_voice_and_script(self) -> None:
+        question = "PayFlow ରେ UPI ଶୁଳ୍କ କେତେ?"
+        self.assertEqual(multilingual.detect_script_language(question, "en-IN"), ("od-IN", "script"))
+        self.assertEqual(multilingual.resolve_speaker("od-IN", "ishita_en_customer"), "ipsita_or_customer")
+        self.assertEqual(multilingual.resolve_speaker("hi-IN", "ipsita_or_customer"), "roopa_hi_conversational")
+        self.assertIn("ମାଇକ୍", multilingual.localized_message("empty_audio", "od-IN", "PayFlow"))
+
     def test_script_language_detection_gujarati_hindi_marathi_tamil(self) -> None:
         lang, src = multilingual.detect_script_language("UPI ફી કેટલી છે?", requested_language="en-IN")
         self.assertEqual(lang, "gu-IN")

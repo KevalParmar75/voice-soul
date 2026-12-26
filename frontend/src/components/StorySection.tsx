@@ -1,6 +1,3 @@
-"use client";
-
-import React from "react";
 import { Volume2 } from "lucide-react";
 
 const STEPS = [
@@ -33,14 +30,9 @@ const STEPS = [
   },
 ];
 
-export function StorySection({
-  sectionRef,
-}: {
-  sectionRef?: React.RefObject<HTMLElement | null>;
-}) {
+export function StorySection() {
   return (
     <section
-      ref={sectionRef}
       className="svw-story"
       aria-labelledby="svw-story-heading"
     >
@@ -62,7 +54,6 @@ export function StorySection({
               className={`svw-story-step ${
                 item.tone === "speaking" ? "is-speaking" : ""
               }`}
-              data-story-step={item.step}
             >
               <div className="svw-story-step-top">
                 <span className="svw-story-num">{item.step}</span>

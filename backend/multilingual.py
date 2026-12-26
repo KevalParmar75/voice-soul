@@ -4,6 +4,7 @@ from typing import Dict, List, Optional, Tuple
 
 # Unicode script ranges for Indic language detection (used for typed text & STT sanity checks)
 _SCRIPT_RANGES: Tuple[Tuple[str, re.Pattern], ...] = (
+    ("od-IN", re.compile(r"[\u0B00-\u0B7F]")),  # Odia
     ("gu-IN", re.compile(r"[\u0A80-\u0AFF]")),  # Gujarati
     ("ta-IN", re.compile(r"[\u0B80-\u0BFF]")),  # Tamil
     ("te-IN", re.compile(r"[\u0C00-\u0C7F]")),  # Telugu
@@ -29,10 +30,18 @@ DEFAULT_SPEAKERS: Dict[str, str] = {
     "gu-IN": "pooja_gu_customer",
     "ml-IN": "anagha_ml_companion",
     "pa-IN": "anand_pa_conversation",
+    "od-IN": "ipsita_or_customer",
 }
 
 # Polite localized abstention / guard messages for primary supported languages
 _ABSTENTION_MESSAGES: Dict[str, Dict[str, str]] = {
+    "od-IN": {
+        "no_evidence": "{site}ର ୱେବସାଇଟ୍‌ରେ ଏ ବିଷୟରେ ଯଥେଷ୍ଟ ତଥ୍ୟ ମିଳିଲା ନାହିଁ।",
+        "injection": "ମୁଁ କେବଳ {site}ର ପ୍ରକାଶିତ ତଥ୍ୟ ଆଧାରରେ ପ୍ରଶ୍ନର ଉତ୍ତର ଦେଇପାରିବି।",
+        "empty_audio": "ଆପଣଙ୍କ କଥା ଶୁଣିପାରିଲି ନାହିଁ। ଦୟାକରି ମାଇକ୍ ପାଖରେ ପୁଣି କୁହନ୍ତୁ।",
+        "contact_suffix": " ଅଧିକ ସହାୟତା ପାଇଁ {email}ରେ ଯୋଗାଯୋଗ କରନ୍ତୁ।",
+        "contact_links_suffix": " ଯୋଗାଯୋଗ ପାଇଁ ତଳେ ଥିବା ଲିଙ୍କ୍ ବ୍ୟବହାର କରନ୍ତୁ।",
+    },
     "en-IN": {
         "no_evidence": "I couldn't find enough information about that on {site}'s website.",
         "injection": "I can only answer questions about {site} using its published content.",
@@ -75,6 +84,7 @@ _SPEAKER_LANG_TAGS = {
     "mr": "mr-IN",
     "ml": "ml-IN",
     "pa": "pa-IN",
+    "or": "od-IN",
 }
 
 

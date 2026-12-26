@@ -2,8 +2,9 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Mic, Square, Volume2 } from "lucide-react";
-import { API_URL } from "./AppProvider";
+import { AudioLines, Check, Copy, Mic, Square, Volume2 } from "lucide-react";
+import Aurora from "./Aurora";
+import { API_URL, useApp } from "./AppProvider";
 
 export type VoiceState = "idle" | "listening" | "processing" | "speaking";
 
@@ -49,13 +50,25 @@ export function LandingHero({
   onVoiceStateChange?: (state: VoiceState) => void;
   onAudioLevelChange?: (level: number) => void;
 }) {
+  const { colorMode } = useApp();
+  const dark = colorMode === "dark";
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [statusText, setStatusText] = useState<string>(
-    "Tap the mic to ask our demo site anything."
+    "Tap the mic to try a voice question."
   );
   const [errorText, setErrorText] = useState<string>("");
   const [transcript, setTranscript] = useState<string>("");
   const [answer, setAnswer] = useState<string>("");
+  const [copyStatus, setCopyStatus] = useState("Copy");
+
+  async function copyAnswer() {
+    try {
+      await navigator.clipboard.writeText(answer);
+      setCopyStatus("Copied");
+    } catch {
+      setCopyStatus("Select text to copy");
+    }
+  }
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -242,6 +255,7 @@ export function LandingHero({
       const answerText = data.answer || "";
       setTranscript(userText);
       setAnswer(answerText);
+      setCopyStatus("Copy");
 
       const resolvedLang = data.language_code || undefined;
       if (userText) pushHistory("user", userText, resolvedLang);
@@ -435,16 +449,35 @@ export function LandingHero({
 
   return (
     <section className="svw-hero" aria-label="Voice demo hero">
-      {waveformSlot}
+      <Aurora
+        colorStops={dark
+          ? ["#3333CC", "#888DE7", "#EE7944"]
+          : ["#FFB675", "#FF790E", "#EE7944"]}
+        amplitude={1}
+        blend={0.5}
+        height={0.45}
+        speed={1}
+        glow={0.6}
+        intro={false}
+        opacity={dark ? 0.58 : 1}
+        lightMode={!dark}
+        dpr={1}
+      />
       <div className="svw-container svw-hero-inner">
-        <h1 className="svw-hero-title">Let your website speak for itself.</h1>
-
-        <p className="svw-hero-sub">
-          A multilingual voice widget for any site. Visitors speak naturally in
-          their language and hear grounded answers back.
-        </p>
-
+        <div className="svw-intro">
+          <h1 className="svw-hero-title">Give your website <span>a voice.</span></h1>
+          <p className="svw-hero-sub">
+            Visitors ask questions in their own language and hear answers drawn from your website.
+          </p>
+          <div className="svw-actions">
+            <Link href="/builder" className="svw-primary-link">Create a widget</Link>
+            <Link href="/demo">Explore the demo</Link>
+          </div>
+          <small>Powered by Sarvam AI</small>
+        </div>
         <div className="svw-hero-mic-wrap">
+          <div className="svw-dial">
+            {waveformSlot}
           <button
             type="button"
             data-hero-mic
@@ -461,7 +494,7 @@ export function LandingHero({
               <Mic size={32} strokeWidth={2.2} aria-hidden="true" />
             )}
           </button>
-
+          </div>
           <p className="svw-hero-status" role="status" aria-live="polite">
             {errorText ? (
               <span className="svw-hero-error">{errorText}</span>
@@ -471,31 +504,29 @@ export function LandingHero({
           </p>
         </div>
 
-        <Link href="/builder" className="svw-hero-cta">
-          Create a widget
-        </Link>
-
         {(transcript || answer) && (
-          <div className="svw-hero-reply" aria-live="polite">
+          <section className="svw-hero-reply" aria-label="Voice conversation" aria-live="polite">
             {transcript && (
-              <p className="svw-hero-reply-line">
-                <span className="svw-hero-reply-label">You</span>
-                <span>{transcript}</span>
-              </p>
+              <div className="svw-transcript">
+                <div className="svw-reply-heading"><Mic size={16} aria-hidden />You asked</div>
+                <p dir="auto">{transcript}</p>
+              </div>
             )}
             {answer && (
-              <p className="svw-hero-reply-line">
-                <span
-                  className={`svw-hero-reply-label ${
-                    voiceState === "speaking" ? "is-speaking" : ""
-                  }`}
-                >
-                  Answer
-                </span>
-                <span>{answer}</span>
-              </p>
+              <div className="svw-answer">
+                <div className="svw-reply-heading">
+                  <AudioLines size={21} aria-hidden />
+                  Voice Soul
+                  {voiceState === "speaking" && <span>Speaking</span>}
+                  <button type="button" onClick={copyAnswer} aria-label="Copy answer">
+                    {copyStatus === "Copied" ? <Check size={16} /> : <Copy size={16} />}
+                    {copyStatus}
+                  </button>
+                </div>
+                <p dir="auto">{answer}</p>
+              </div>
             )}
-          </div>
+          </section>
         )}
       </div>
     </section>

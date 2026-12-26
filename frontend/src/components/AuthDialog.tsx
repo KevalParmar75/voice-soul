@@ -117,7 +117,7 @@ export function AuthDialog() {
 
             <Button
               type="submit"
-              variant="primary"
+              className="svw-control" variant="primary"
               width="100%"
               isLoading={submitting}
               label={mode === "login" ? "Sign In" : "Create Account"}

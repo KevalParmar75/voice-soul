@@ -32,7 +32,7 @@ The `/builder` workspace uses a 3-column desktop layout (stacking on mobile):
    - **Languages:** Multi-select chips across 10 Indic languages + English. Selected chips fill and display a checkmark.
    - **Voice (`bulbul:v4-flash`):** Choose the default speaker for the widget. At runtime, Voice Soul automatically switches to a language-matched speaker if the visitor speaks or types in a different language.
    - **Position:** `bottom-right` or `bottom-left`.
-   - **Accent color:** Saffron (`#FF8A2A`), Deep Saffron (`#ea580c`), Indigo (`#15132B`), Teal (`#0f766e`), Blue (`#2563eb`), or Violet (`#7c3aed`).
+   - **Accent color:** Saffron (`#FF8A2A`), Deep Saffron (`#ea580c`), Indigo (`#3333CC`, default), Midnight (`#15132B`), Teal (`#0f766e`), Blue (`#2563eb`), or Violet (`#7c3aed`).
    - **Greeting:** First message shown inside the widget panel (`<= 300` chars).
 3. **Right column — Live preview & embed snippet:** Shows the selected widget's copy-ready `<script>` tag and a link to `/preview/[siteId]`.
 

@@ -1,7 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
@@ -38,6 +38,51 @@ class TestPhaseBRetrieval(unittest.TestCase):
         self.assertEqual(res["items"], [])
         self.assertEqual(res["faqs"], [])
         self.assertEqual(res["top_score"], 0.0)
+
+    def test_hindi_search_when_translation_is_missing_or_misleading(self) -> None:
+        cases = [
+            ("यूपीआई का चार्ज कितना है?", "Pricing & Transaction Fees"),
+            ("पैसे कितनी देर में मिलते हैं? How long do you take to make the money?", "Settlement Speed"),
+            ("आपकी कंपनी क्या करती है?", self.site["name"]),
+        ]
+        for question, title in cases:
+            with self.subTest(question=question):
+                result = retrieval.retrieve(self.site, question)
+                self.assertEqual(result["items"][0]["title"], title)
+        for question in ("चॉकलेट केक कैसे बनाते हैं?", "आपकी कंपनी का सीईओ कौन है?"):
+            self.assertFalse(retrieval.retrieve(self.site, question)["has_sufficient_evidence"])
+
+    def test_multilingual_overview_and_payout_phrasings(self) -> None:
+        for query in ("What kind of work does your company do?", "What kind of services does your company offer?"):
+            self.assertEqual(retrieval.retrieve(self.site, query)["items"][0]["title"], self.site["name"])
+        for query in ("પૈસા કેટલા સમયમાં મળશે?", "When will we be paid?", "How soon will the money be given?"):
+            self.assertEqual(retrieval.retrieve(self.site, query)["items"][0]["title"], "Settlement Speed")
+
+    def test_multilingual_keyword_miss_uses_only_selected_site_records(self) -> None:
+        site = {"name": "Museum", "sections": [{"title": "Hours", "text": "Open at noon."}]}
+        with (
+            patch.object(store, "get_site", return_value=site),
+            patch.object(main.sarvam_client, "get_api_key", return_value="test"),
+            patch.object(main.sarvam_client, "translate_text", new=AsyncMock(return_value=None)),
+            patch.object(main.sarvam_client, "prism_analyze", new=AsyncMock(return_value={"in_scope": True})),
+            patch.object(main.sarvam_client, "_post_with_retry", new_callable=AsyncMock) as post,
+            patch.object(main.sarvam_client, "generate_answer", new_callable=AsyncMock) as generate,
+            patch.object(main.sarvam_client, "safe_text_to_speech", new=AsyncMock(return_value=(None, None))),
+        ):
+            client = TestClient(main.app)
+            response = Mock(is_error=False)
+            post.return_value = response
+            data = {"site_id": "museum", "text_query": "તમે ક્યારે ખોલો છો?"}
+            for ids in ("[]", "[99]", "invalid"):
+                response.json.return_value = {"choices": [{"message": {"content": ids}}]}
+                self.assertTrue(client.post("/api/voice-ask", data=data).json()["abstained"])
+                generate.assert_not_called()
+            response.json.return_value = {"choices": [{"message": {"content": "[0]"}}]}
+            generate.return_value = "બપોરે બાર વાગ્યે."
+            result = client.post("/api/voice-ask", data=data).json()
+            self.assertFalse(result["abstained"])
+            self.assertEqual(generate.await_args.kwargs["chunks"], site["sections"])
+            self.assertEqual(generate.await_args.kwargs["language_code"], "gu-IN")
 
     def test_duplicate_suppression(self) -> None:
         dup_site = {

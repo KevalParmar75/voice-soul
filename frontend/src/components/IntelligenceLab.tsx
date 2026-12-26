@@ -12,7 +12,6 @@ import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import {
-  ExternalLink,
   FlaskConical,
   Play,
   Square,
@@ -88,6 +87,7 @@ const LANGUAGE_OPTIONS = [
   { value: "ml-IN", label: "Malayalam (ml-IN)" },
   { value: "mr-IN", label: "Marathi (mr-IN)" },
   { value: "pa-IN", label: "Punjabi (pa-IN)" },
+  { value: "od-IN", label: "Odia (od-IN)" },
 ];
 
 const PRESET_BATCH: PresetCase[] = [
@@ -482,15 +482,14 @@ export function IntelligenceLab() {
   }, [runs]);
 
   return (
-    <section className={styles.labPage} aria-labelledby="svw-lab-heading">
-      <div className={styles.labContainer}>
+    <section className="svw-page" aria-labelledby="svw-lab-heading">
+      <div className="svw-container svw-page-stack">
         <header className="svw-builder-header">
           <h1 id="svw-lab-heading" className="svw-section-title">
             Intelligence lab
           </h1>
           <p className="svw-section-sub">
-            Probe retrieval, language detection, guardrails, citations, and
-            latency on any widget via <code>/api/voice-ask</code>.
+            Test a question and inspect the answer, sources, detected language, and response time.
           </p>
         </header>
 
@@ -526,13 +525,13 @@ export function IntelligenceLab() {
                 label="Test question"
                 value={query}
                 onChange={setQuery}
-                placeholder="Ask a question in English, Hindi, Gujarati, or Hinglish..."
+                placeholder="Ask about the selected site"
                 isDisabled={isRunning}
                 width="100%"
               />
               <Button
                 type="submit"
-                variant="primary"
+                className="svw-control" variant="primary"
                 label="Run test"
                 isLoading={isRunning && !batchProgress}
                 isDisabled={isRunning}
@@ -544,7 +543,7 @@ export function IntelligenceLab() {
           <HStack gap={2} wrap="wrap" vAlign="center" hAlign="between">
             <HStack gap={2} wrap="wrap" vAlign="center">
               <Button
-                variant="secondary"
+                className="svw-control" variant="secondary"
                 size="sm"
                 label={
                   batchProgress
@@ -621,8 +620,7 @@ export function IntelligenceLab() {
                 <Icon icon={FlaskConical} color="secondary" size="md" />
                 <Text type="large">No test runs yet</Text>
                 <Text type="supporting" color="secondary">
-                  Run a single question above or execute the 7-case multilingual
-                  and guardrail batch against{" "}
+                  Ask a question or run the preset tests on{" "}
                   <strong>{selectedSite.name}</strong>.
                 </Text>
               </>
@@ -819,7 +817,6 @@ export function IntelligenceLab() {
                                     className={styles.labCiteLink}
                                   >
                                     <span>{c.title || "Source"}</span>
-                                    <ExternalLink size={12} aria-hidden="true" />
                                   </a>
                                 );
                               })}

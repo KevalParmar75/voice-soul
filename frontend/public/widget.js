@@ -79,6 +79,7 @@
     "mr-IN": "मराठी",
     "gu-IN": "ગુજરાતી",
     "pa-IN": "ਪੰਜਾਬੀ",
+    "od-IN": "ଓଡ଼ିଆ",
   };
 
   const host = document.createElement("div");
@@ -87,6 +88,8 @@
   const shadow = host.attachShadow({ mode: "open" });
 
   const isLeft = position === "bottom-left";
+  const micIcon = '<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>';
+  const icon = (paths) => `<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
   shadow.innerHTML = `
     <style>
       :host { all: initial; font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif; }
@@ -122,8 +125,22 @@
       .svw-mic.processing { background: #3f3f46; }
       .svw-mic.speaking { background: #0f766e; }
       @keyframes svw-pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.6); } 50% { box-shadow: 0 0 0 10px rgba(239,68,68,0); } }
-      .svw-fab { height: 54px; padding: 0 20px; border-radius: 999px; border: none; background: ${themeColor}; color: #fff; font-weight: 600; font-size: 14px; cursor: pointer; box-shadow: 0 10px 30px ${themeColor}66; display: flex; align-items: center; gap: 8px; transition: transform 0.15s; }
-      .svw-fab:hover { transform: translateY(-2px); }
+      .svw-fab { height: 54px; padding: 0 20px; border-radius: 999px; border: none; background: ${themeColor}; color: #fff; font-weight: 600; font-size: 14px; cursor: pointer;  display: flex; align-items: center; gap: 8px; transition: transform 0.15s; }
+      .svw-mic, .svw-fab {
+        background-image: linear-gradient(#ffffff20, transparent 55%, #00000010);
+        box-shadow: inset 0 1px 1px #ffffff55, inset 0 -1px 1px #0002, 0 2px 4px #0002, 0 7px 18px #0002;
+      }
+      .svw-lang, .svw-msg { box-shadow: inset 0 1px #ffffff0d, 0 2px 4px #0002; }
+      .svw-input { box-shadow: inset 0 2px 4px #0003; }
+      .svw-fab:hover { transform: translateY(-1px); }
+      @media (max-width: 420px) {
+        .svw-root { bottom: 16px; ${isLeft ? "left" : "right"}: 16px; }
+        .svw-panel { box-sizing: border-box; }
+      }
+      .svw-fab:active, .svw-mic:active:not(:disabled) { transform: scale(.98); }
+      @media (prefers-reduced-motion: reduce) {
+        .svw-root * { animation: none !important; transition: none !important; transform: none !important; }
+      }
       .svw-status { font-size: 11px; color: #a1a1aa; padding: 0 16px 8px; min-height: 16px; }
       .svw-status.error { color: #fbbf24; }
     </style>
@@ -140,11 +157,11 @@
         <div class="svw-status" id="svw-status" role="status" aria-live="polite">Ready · Click mic or type</div>
         <div class="svw-foot">
           <input class="svw-input" id="svw-input" type="text" placeholder="Ask a question..." />
-          <button class="svw-mic" id="svw-mic" title="Click to speak" aria-label="Start voice recording">🎤</button>
+          <button class="svw-mic" id="svw-mic" title="Click to speak" aria-label="Start voice recording">${icon(micIcon)}</button>
         </div>
       </div>
       <button class="svw-fab" id="svw-fab">
-        <span>🎙️</span><span>Ask with Voice</span>
+        ${icon(micIcon)}<span>Ask with Voice</span>
       </button>
     </div>
   `;
@@ -183,7 +200,7 @@
       micBtn.disabled = false;
       micBtn.title = "Click to stop and send";
       micBtn.setAttribute("aria-label", "Stop recording and send");
-      micBtn.textContent = "⏹";
+      micBtn.innerHTML = icon('<rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/>');
     } else if (nextState === "processing") {
       micBtn.classList.add("processing");
       micBtn.disabled = true;
@@ -195,12 +212,12 @@
       micBtn.disabled = false;
       micBtn.title = "Click to stop audio";
       micBtn.setAttribute("aria-label", "Stop playback");
-      micBtn.textContent = "🔊";
+      micBtn.innerHTML = icon('<path d="M11 4 5 9H2v6h3l6 5zM15 9a4 4 0 0 1 0 6M18 5a9 9 0 0 1 0 14"/>');
     } else {
       micBtn.disabled = false;
       micBtn.title = "Click to speak";
       micBtn.setAttribute("aria-label", "Start voice recording");
-      micBtn.textContent = "🎤";
+      micBtn.innerHTML = icon(micIcon);
     }
 
     if (typeof statusText === "string") {

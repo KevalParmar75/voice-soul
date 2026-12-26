@@ -39,7 +39,7 @@ DEFAULT_DEMO_SITE = {
     "name": "PayFlow India",
     "url": "https://payflow.example.in",
     "description": "Instant UPI, payout automation, and GST-ready invoicing for Indian SMEs.",
-    "languages": ["en-IN", "hi-IN", "ta-IN", "te-IN", "kn-IN", "bn-IN"],
+    "languages": ["en-IN", "hi-IN", "ta-IN", "te-IN", "kn-IN", "bn-IN", "od-IN"],
     "voice": "ishita_en_customer",
     "greeting": "Namaste! Ask me anything about PayFlow pricing, UPI settlements, or API integration.",
     "theme_color": "#ea580c",
@@ -230,6 +230,8 @@ def get_site(site_id: str) -> Optional[Dict]:
         if cached and cached[0] == mtime:
             return dict(cached[1])
         loaded = _with_compat_chunks(json.loads(path.read_text(encoding="utf-8")))
+        if site_id == "demo-payflow" and "od-IN" not in loaded["languages"]:
+            loaded["languages"].append("od-IN")
         _site_cache[site_id] = (mtime, loaded)
         return dict(loaded)
     except Exception:

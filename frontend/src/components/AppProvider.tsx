@@ -58,17 +58,17 @@ function getSarvamTheme(slug: ThemeSlug) {
     name: `sarvam-${slug}`,
     extends: themes[slug],
     tokens: {
-      "--color-background-body": ["#F6F6FB", "#15132B"],
-      "--color-background-surface": ["#FFFFFF", "#1B1836"],
-      "--color-background-card": ["#FFFFFF", "#1B1836"],
-      "--color-background-muted": ["#EBEBF5", "#231F44"],
-      "--color-border": ["#CFCDE3", "#36325F"],
-      "--color-border-emphasized": ["#8D89B5", "#534D8C"],
-      "--color-text-primary": ["#15132B", "#F4F5FA"],
-      "--color-text-secondary": ["#4A476E", "#B9B8D6"],
-      "--color-accent": ["#FF8A2A", "#FF8A2A"],
-      "--color-text-accent": ["#A44200", "#FFA255"],
-      "--color-on-accent": ["#15132B", "#15132B"],
+      "--color-background-body": ["#FAF9F6", "#121214"],
+      "--color-background-surface": ["#FFFFFF", "#1D1D22"],
+      "--color-background-card": ["#FFFFFF", "#1D1D22"],
+      "--color-background-muted": ["#F3F1ED", "#26262D"],
+      "--color-border": ["#E5E1DB", "#33333B"],
+      "--color-border-emphasized": ["#8A8782", "#777782"],
+      "--color-text-primary": ["#121214", "#F5F3EF"],
+      "--color-text-secondary": ["#66635F", "#A1A1AA"],
+      "--color-accent": ["#3333CC", "#A5B4FC"],
+      "--color-text-accent": ["#3333CC", "#A5B4FC"],
+      "--color-on-accent": ["#FFFFFF", "#121214"],
       "--font-family-body":
         "var(--font-anek-latin), var(--font-anek-devanagari), var(--font-anek-gujarati), var(--font-anek-tamil), var(--font-anek-telugu), var(--font-anek-kannada), var(--font-anek-bangla), var(--font-anek-malayalam), var(--font-anek-gurmukhi), system-ui, sans-serif",
       "--font-family-heading":
@@ -87,7 +87,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [backendOk, setBackendOk] = useState<boolean | null>(null);
   const [sarvamLive, setSarvamLive] = useState(false);
-  const [colorMode, setColorModeState] = useState<ColorMode>("dark");
+  const [colorMode, setColorModeState] = useState<ColorMode>("light");
+  const [modeLoaded, setModeLoaded] = useState(false);
   const [themeSlug, setThemeSlug] = useState<ThemeSlug>(defaultThemeSlug);
   const [isAuthDialogOpen, setIsAuthDialogOpen] = useState(false);
   const [authDialogTab, setAuthDialogTab] = useState<"login" | "register">("login");
@@ -100,6 +101,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!modeLoaded) return;
     const resolved =
       colorMode === "system"
         ? window.matchMedia("(prefers-color-scheme: light)").matches
@@ -107,7 +109,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : "dark"
         : colorMode;
     document.documentElement.setAttribute("data-svw-mode", resolved);
-  }, [colorMode]);
+  }, [colorMode, modeLoaded]);
 
   const openAuthDialog = useCallback((tab: "login" | "register" = "login") => {
     setAuthDialogTab(tab);
@@ -138,10 +140,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const savedMode = window.localStorage.getItem(MODE_STORAGE_KEY) as ColorMode | null;
     if (savedMode === "light" || savedMode === "dark" || savedMode === "system") {
       setColorModeState(savedMode);
-    } else {
-      document.documentElement.setAttribute("data-svw-mode", "dark");
     }
 
+    setModeLoaded(true);
     const storedToken = window.localStorage.getItem(TOKEN_STORAGE_KEY);
     async function bootstrap() {
       try {

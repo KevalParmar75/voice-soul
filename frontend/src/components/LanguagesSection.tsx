@@ -63,6 +63,12 @@ const LANGUAGES = [
     scriptClass: "svw-script-pa",
     greeting: "ਸਤ ਸ੍ਰੀ ਅਕਾਲ! ਇਸ ਵੈੱਬਸਾਈਟ ਬਾਰੇ ਕੁਝ ਵੀ ਪੁੱਛੋ।",
   },
+  {
+    code: "od-IN",
+    native: "ଓଡ଼ିଆ (Odia)",
+    scriptClass: "svw-script-od",
+    greeting: "ନମସ୍କାର! ଏହି ୱେବସାଇଟ୍ ବିଷୟରେ ମୋତେ କିଛି ବି ପଚାରନ୍ତୁ।",
+  },
 ];
 
 export function LanguagesSection() {
@@ -71,11 +77,11 @@ export function LanguagesSection() {
     LANGUAGES.find((l) => l.code === selectedCode) || LANGUAGES[0];
 
   return (
-    <section className="svw-section" aria-labelledby="svw-languages-heading">
+    <section id="languages" className="svw-section" aria-labelledby="svw-languages-heading">
       <div className="svw-container svw-stack-lg">
         <div className="svw-section-header">
           <h2 id="svw-languages-heading" className="svw-section-title">
-            Speaks ten scripts, natively.
+            One widget, {LANGUAGES.length} languages.
           </h2>
           <p className="svw-section-sub">
             Select a language to preview how your widget greets visitors.

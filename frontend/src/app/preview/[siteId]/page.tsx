@@ -13,15 +13,12 @@ import { Grid } from "@astryxdesign/core/Grid";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
 import { List, ListItem } from "@astryxdesign/core/List";
-import { Section } from "@astryxdesign/core/Section";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import {
-  ArrowLeft,
-  ExternalLink,
   Globe,
   Lock,
   MessageSquare,
@@ -42,6 +39,7 @@ const LANG_NAMES: Record<string, string> = {
   "mr-IN": "Marathi",
   "gu-IN": "Gujarati",
   "pa-IN": "Punjabi",
+  "od-IN": "Odia",
 };
 
 export default function PreviewSitePage() {
@@ -165,307 +163,293 @@ export default function PreviewSitePage() {
 
   return (
     <AppFrame variant="surface">
-      <Section variant="transparent" paddingBlock={10} paddingInline={6}>
-        <VStack
-          gap={6}
-          maxWidth={1080}
-          width="100%"
-          style={{ margin: "0 auto", paddingTop: "1.5rem", paddingBottom: "4rem" }}
-        >
-          {/* Top action bar */}
-          <HStack hAlign="between" vAlign="center" wrap="wrap" gap={3}>
-            <Button
-              label="Back to builder"
-              variant="secondary"
-              size="sm"
-              href="/builder"
-              as={Link}
-              icon={<Icon icon={ArrowLeft} size="sm" />}
-            />
-            {site && (
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Badge variant="success" label="Live preview active" />
-                {site.url && (
-                  <Button
-                    label="Open site"
-                    variant="ghost"
-                    size="sm"
-                    href={site.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    icon={<Icon icon={ExternalLink} size="sm" />}
-                  />
-                )}
-              </HStack>
-            )}
-          </HStack>
-
-          {loading || authLoading ? (
-            <Card padding={8}>
-              <HStack hAlign="center">
-                <Spinner size="md" label="Loading preview..." />
-              </HStack>
-            </Card>
-          ) : !user ? (
-            <Card padding={8}>
-              <VStack gap={4} hAlign="center" maxWidth={440} style={{ margin: "0 auto" }}>
-                <Icon icon={Lock} color="accent" size="lg" />
-                <Heading level={2} justify="center">
-                  Sign in to view this preview
-                </Heading>
-                <Text color="secondary" justify="center">
-                  This widget belongs to a private account. Sign in to test and
-                  inspect it.
-                </Text>
+      <section className="svw-container svw-page svw-page-stack">
+        {/* Top action bar */}
+        <HStack hAlign="between" vAlign="center" wrap="wrap" gap={3}>
+          <Button
+            label="Back to builder"
+            className="svw-control" variant="secondary"
+            size="sm"
+            href="/builder"
+            as={Link}
+          />
+          {site && (
+            <HStack gap={2} vAlign="center" wrap="wrap">
+              <Badge variant="success" label="Live preview active" />
+              {site.url && (
                 <Button
-                  label="Sign in"
-                  variant="primary"
-                  onClick={() => openAuthDialog("login")}
+                  label="Open site"
+                  variant="ghost"
+                  size="sm"
+                  href={site.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
                 />
-              </VStack>
-            </Card>
-          ) : error ? (
-            <Banner status="error" title={error} />
-          ) : site ? (
-            <>
-              {/* Hero header card */}
-              <VStack gap={3}>
-                <HStack gap={2} vAlign="center" wrap="wrap">
-                  {site.languages.map((code) => (
-                    <Badge
-                      key={code}
-                      variant="neutral"
-                      label={LANG_NAMES[code] || code}
-                    />
-                  ))}
-                  {site.meta?.sitemap_found && (
-                    <Badge variant="orange" label="Sitemap indexed" />
-                  )}
-                </HStack>
+              )}
+            </HStack>
+          )}
+        </HStack>
 
-                <Heading level={1} type="display-2">
-                  {site.name}
-                </Heading>
-
-                <VStack maxWidth={720}>
-                  <Text type="large" color="secondary">
-                    {site.meta?.tagline ||
-                      site.description ||
-                      "Click the floating voice button in the corner to test answers live."}
-                  </Text>
-                </VStack>
-
-                {site.url && (
-                  <HStack gap={1.5} vAlign="center">
-                    <Icon icon={Globe} size="xsm" color="secondary" />
-                    <Text type="supporting" color="secondary">
-                      {site.url}
-                    </Text>
-                  </HStack>
+        {loading || authLoading ? (
+          <Card elevation="low" padding={8}>
+            <HStack hAlign="center">
+              <Spinner size="md" label="Loading preview..." />
+            </HStack>
+          </Card>
+        ) : !user ? (
+          <div className="svw-panel svw-panel--gate">
+            <VStack gap={4} hAlign="center" maxWidth={440} style={{ margin: "0 auto" }}>
+              <Icon icon={Lock} color="accent" size="lg" />
+              <h1 className="svw-section-title">Sign in to view this preview</h1>
+              <Text color="secondary" justify="center">
+                This widget belongs to a private account. Sign in to test and
+                inspect it.
+              </Text>
+              <Button
+                label="Sign in"
+                className="svw-control" variant="primary"
+                onClick={() => openAuthDialog("login")}
+              />
+            </VStack>
+          </div>
+        ) : error ? (
+          <Banner status="error" title={error} />
+        ) : site ? (
+          <>
+            {/* Hero header card */}
+            <VStack gap={3}>
+              <HStack gap={2} vAlign="center" wrap="wrap">
+                {site.languages.map((code) => (
+                  <Badge
+                    key={code}
+                    variant="neutral"
+                    label={LANG_NAMES[code] || code}
+                  />
+                ))}
+                {site.meta?.sitemap_found && (
+                  <Badge variant="orange" label="Sitemap indexed" />
                 )}
+              </HStack>
+
+              <h1 className="svw-section-title">{site.name}</h1>
+
+              <VStack maxWidth={720}>
+                <Text type="large" color="secondary">
+                  {site.meta?.tagline ||
+                    site.description ||
+                    "Click the floating voice button in the corner to test answers live."}
+                </Text>
               </VStack>
 
-              {/* Compact metric row */}
-              <Grid columns={{ minWidth: 160, max: 4 }} gap={4}>
-                <Card variant="muted" padding={4}>
-                  <VStack gap={1}>
-                    <Text type="supporting" color="secondary">
-                      Pages crawled
-                    </Text>
-                    <Heading level={2}>{pagesCount}</Heading>
-                  </VStack>
-                </Card>
-                <Card variant="muted" padding={4}>
-                  <VStack gap={1}>
-                    <Text type="supporting" color="secondary">
-                      Sections
-                    </Text>
-                    <Heading level={2}>{sections.length}</Heading>
-                  </VStack>
-                </Card>
-                <Card variant="muted" padding={4}>
-                  <VStack gap={1}>
-                    <Text type="supporting" color="secondary">
-                      FAQs
-                    </Text>
-                    <Heading level={2}>{faqs.length}</Heading>
-                  </VStack>
-                </Card>
-                <Card variant="muted" padding={4}>
-                  <VStack gap={1}>
-                    <Text type="supporting" color="secondary">
-                      Languages
-                    </Text>
-                    <Heading level={2}>{site.languages.length}</Heading>
-                  </VStack>
-                </Card>
-              </Grid>
+              {site.url && (
+                <HStack gap={1.5} vAlign="center">
+                  <Icon icon={Globe} size="xsm" color="secondary" />
+                  <Text type="supporting" color="secondary">
+                    {site.url}
+                  </Text>
+                </HStack>
+              )}
+            </VStack>
 
-              {/* Tabbed workspace */}
-              <Card padding={6}>
-                <VStack gap={5}>
-                  <TabList value={tab} onChange={setTab} hasDivider edge="outset">
-                    <Tab value="sections" label={`Content (${sections.length})`} />
-                    <Tab value="faqs" label={`FAQs (${faqs.length})`} />
-                    <Tab value="pages" label={`Pages (${pageUrls.length})`} />
-                    <Tab value="embed" label="Embed & JSON" />
-                  </TabList>
-
-                  {tab === "sections" && (
-                    <VStack gap={4}>
-                      <TextInput
-                        label="Filter indexed content"
-                        isLabelHidden
-                        value={query}
-                        onChange={setQuery}
-                        placeholder="Search titles, summaries, or keywords..."
-                        startIcon={<Icon icon={Search} size="sm" />}
-                        hasClear
-                        width="100%"
-                      />
-
-                      {filteredSections.length === 0 ? (
-                        <Text color="secondary">No matching sections found.</Text>
-                      ) : (
-                        <Grid columns={{ minWidth: 280, max: 2 }} gap={4}>
-                          {filteredSections.map((sec) => (
-                            <Card key={sec.id} variant="muted" padding={5}>
-                              <VStack gap={2}>
-                                <HStack hAlign="between" vAlign="center" gap={2}>
-                                  <Heading level={4}>{sec.title}</Heading>
-                                  {sec.category && (
-                                    <Badge
-                                      variant="neutral"
-                                      label={sec.category}
-                                    />
-                                  )}
-                                </HStack>
-
-                                <Text type="supporting" color="secondary">
-                                  {sec.summary || sec.text}
-                                </Text>
-
-                                {sec.facts && sec.facts.length > 0 && (
-                                  <>
-                                    <Divider />
-                                    <VStack gap={1}>
-                                      {sec.facts.slice(0, 4).map((fact, idx) => (
-                                        <Text
-                                          key={idx}
-                                          type="supporting"
-                                          color="primary"
-                                        >
-                                          • {fact}
-                                        </Text>
-                                      ))}
-                                    </VStack>
-                                  </>
-                                )}
-                              </VStack>
-                            </Card>
-                          ))}
-                        </Grid>
-                      )}
-                    </VStack>
-                  )}
-
-                  {tab === "faqs" && (
-                    <VStack gap={4}>
-                      {faqs.length === 0 ? (
-                        <Text color="secondary">
-                          No FAQs generated for this site yet.
-                        </Text>
-                      ) : (
-                        <List hasDividers edge="flush">
-                          {faqs.map((faq, i) => (
-                            <ListItem
-                              key={i}
-                              startContent={
-                                <Icon icon={MessageSquare} color="accent" size="sm" />
-                              }
-                              label={faq.q}
-                              description={
-                                <Text type="supporting" color="secondary">
-                                  {faq.a}
-                                </Text>
-                              }
-                            />
-                          ))}
-                        </List>
-                      )}
-
-                      {site.keyterms && site.keyterms.length > 0 && (
-                        <>
-                          <Divider />
-                          <VStack gap={2}>
-                            <Text type="label" color="secondary">
-                              Extracted keyterms
-                            </Text>
-                            <HStack gap={1.5} wrap="wrap">
-                              {site.keyterms.map((k) => (
-                                <Badge key={k} variant="neutral" label={k} />
-                              ))}
-                            </HStack>
-                          </VStack>
-                        </>
-                      )}
-                    </VStack>
-                  )}
-
-                  {tab === "pages" && (
-                    <VStack gap={3}>
-                      {pageUrls.length === 0 ? (
-                        <Text color="secondary">No page URLs recorded.</Text>
-                      ) : (
-                        <List hasDividers density="compact" edge="flush">
-                          {pageUrls.map((u) => (
-                            <ListItem
-                              key={u}
-                              startContent={<Icon icon={Globe} size="sm" color="secondary" />}
-                              label={u}
-                              href={u}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              endContent={<Icon icon={ExternalLink} size="xsm" color="secondary" />}
-                            />
-                          ))}
-                        </List>
-                      )}
-                    </VStack>
-                  )}
-
-                  {tab === "embed" && (
-                    <VStack gap={5}>
-                      <VStack gap={2}>
-                        <Heading level={4}>Embed snippet</Heading>
-                        <CodeBlock
-                          title="Paste before </body>"
-                          language="html"
-                          code={embedCode}
-                          width="100%"
-                          hasCopyButton
-                        />
-                      </VStack>
-
-                      <VStack gap={2}>
-                        <Heading level={4}>Structured JSON</Heading>
-                        <CodeBlock
-                          title={`${site.id}.json`}
-                          language="json"
-                          code={jsonPreview}
-                          width="100%"
-                          maxHeight={420}
-                          hasCopyButton
-                        />
-                      </VStack>
-                    </VStack>
-                  )}
+            {/* Compact metric row */}
+            <Grid columns={{ minWidth: 160, max: 4 }} gap={4}>
+              <Card elevation="low" variant="muted" padding={4}>
+                <VStack gap={1}>
+                  <Text type="supporting" color="secondary">
+                    Pages crawled
+                  </Text>
+                  <Heading level={2}>{pagesCount}</Heading>
                 </VStack>
               </Card>
-            </>
-          ) : null}
-        </VStack>
-      </Section>
+              <Card elevation="low" variant="muted" padding={4}>
+                <VStack gap={1}>
+                  <Text type="supporting" color="secondary">
+                    Sections
+                  </Text>
+                  <Heading level={2}>{sections.length}</Heading>
+                </VStack>
+              </Card>
+              <Card elevation="low" variant="muted" padding={4}>
+                <VStack gap={1}>
+                  <Text type="supporting" color="secondary">
+                    FAQs
+                  </Text>
+                  <Heading level={2}>{faqs.length}</Heading>
+                </VStack>
+              </Card>
+              <Card elevation="low" variant="muted" padding={4}>
+                <VStack gap={1}>
+                  <Text type="supporting" color="secondary">
+                    Languages
+                  </Text>
+                  <Heading level={2}>{site.languages.length}</Heading>
+                </VStack>
+              </Card>
+            </Grid>
+
+            {/* Tabbed workspace */}
+            <Card elevation="low" padding={6}>
+              <VStack gap={5}>
+                <TabList value={tab} onChange={setTab} hasDivider edge="outset">
+                  <Tab value="sections" label={`Content (${sections.length})`} />
+                  <Tab value="faqs" label={`FAQs (${faqs.length})`} />
+                  <Tab value="pages" label={`Pages (${pageUrls.length})`} />
+                  <Tab value="embed" label="Embed & JSON" />
+                </TabList>
+
+                {tab === "sections" && (
+                  <VStack gap={4}>
+                    <TextInput
+                      label="Filter indexed content"
+                      isLabelHidden
+                      value={query}
+                      onChange={setQuery}
+                      placeholder="Search titles, summaries, or keywords..."
+                      startIcon={<Icon icon={Search} size="sm" />}
+                      hasClear
+                      width="100%"
+                    />
+
+                    {filteredSections.length === 0 ? (
+                      <Text color="secondary">No matching sections found.</Text>
+                    ) : (
+                      <Grid columns={{ minWidth: 280, max: 2 }} gap={4}>
+                        {filteredSections.map((sec) => (
+                          <Card elevation="low" key={sec.id} variant="muted" padding={5}>
+                            <VStack gap={2}>
+                              <HStack hAlign="between" vAlign="center" gap={2}>
+                                <Heading level={4}>{sec.title}</Heading>
+                                {sec.category && (
+                                  <Badge
+                                    variant="neutral"
+                                    label={sec.category}
+                                  />
+                                )}
+                              </HStack>
+
+                              <Text type="supporting" color="secondary">
+                                {sec.summary || sec.text}
+                              </Text>
+
+                              {sec.facts && sec.facts.length > 0 && (
+                                <>
+                                  <Divider />
+                                  <VStack gap={1}>
+                                    {sec.facts.slice(0, 4).map((fact, idx) => (
+                                      <Text
+                                        key={idx}
+                                        type="supporting"
+                                        color="primary"
+                                      >
+                                        • {fact}
+                                      </Text>
+                                    ))}
+                                  </VStack>
+                                </>
+                              )}
+                            </VStack>
+                          </Card>
+                        ))}
+                      </Grid>
+                    )}
+                  </VStack>
+                )}
+
+                {tab === "faqs" && (
+                  <VStack gap={4}>
+                    {faqs.length === 0 ? (
+                      <Text color="secondary">
+                        No FAQs generated for this site yet.
+                      </Text>
+                    ) : (
+                      <List hasDividers edge="flush">
+                        {faqs.map((faq, i) => (
+                          <ListItem
+                            key={i}
+                            startContent={
+                              <Icon icon={MessageSquare} color="accent" size="sm" />
+                            }
+                            label={faq.q}
+                            description={
+                              <Text type="supporting" color="secondary">
+                                {faq.a}
+                              </Text>
+                            }
+                          />
+                        ))}
+                      </List>
+                    )}
+
+                    {site.keyterms && site.keyterms.length > 0 && (
+                      <>
+                        <Divider />
+                        <VStack gap={2}>
+                          <Text type="label" color="secondary">
+                            Extracted keyterms
+                          </Text>
+                          <HStack gap={1.5} wrap="wrap">
+                            {site.keyterms.map((k) => (
+                              <Badge key={k} variant="neutral" label={k} />
+                            ))}
+                          </HStack>
+                        </VStack>
+                      </>
+                    )}
+                  </VStack>
+                )}
+
+                {tab === "pages" && (
+                  <VStack gap={3}>
+                    {pageUrls.length === 0 ? (
+                      <Text color="secondary">No page URLs recorded.</Text>
+                    ) : (
+                      <List hasDividers density="compact" edge="flush">
+                        {pageUrls.map((u) => (
+                          <ListItem
+                            key={u}
+                            startContent={<Icon icon={Globe} size="sm" color="secondary" />}
+                            label={u}
+                            href={u}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          />
+                        ))}
+                      </List>
+                    )}
+                  </VStack>
+                )}
+
+                {tab === "embed" && (
+                  <VStack gap={5}>
+                    <VStack gap={2}>
+                      <Heading level={4}>Embed snippet</Heading>
+                      <CodeBlock
+                        title="Paste before </body>"
+                        language="html"
+                        code={embedCode}
+                        width="100%"
+                        hasCopyButton
+                      />
+                    </VStack>
+
+                    <VStack gap={2}>
+                      <Heading level={4}>Structured JSON</Heading>
+                      <CodeBlock
+                        title={`${site.id}.json`}
+                        language="json"
+                        code={jsonPreview}
+                        width="100%"
+                        maxHeight={420}
+                        hasCopyButton
+                      />
+                    </VStack>
+                  </VStack>
+                )}
+              </VStack>
+            </Card>
+          </>
+        ) : null}
+      </section>
     </AppFrame>
   );
 }

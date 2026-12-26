@@ -565,7 +565,12 @@ async def voice_ask(
     top_score = ret["top_score"]
     wants_contact = bool(prism.get("needs_human") or prism.get("intent") == "contact")
 
-    if not ret["has_sufficient_evidence"] and not (wants_contact and has_contact):
+    if not ret["has_sufficient_evidence"] and needs_translate and not (wants_contact and has_contact):
+        t_match = time.perf_counter()
+        sections, faqs = await sarvam_client.match_site_evidence(site, transcript, translated_query)
+        stage_ms["semantic_match"] = int((time.perf_counter() - t_match) * 1000)
+
+    if not sections and not faqs and not (wants_contact and has_contact):
         answer = multilingual.localized_message("no_evidence", detected_lang, site["name"], contact)
         t_tts = time.perf_counter()
         audio_b64, tts_err = await sarvam_client.safe_text_to_speech(
@@ -590,14 +595,14 @@ async def voice_ask(
             tts_err=tts_err,
         )
 
-    # 5. Grounded answer generation (Token Factory stable prefix + multi-turn history)
+    # 5. Grounded answer generation with multi-turn history
     all_pages = site.get("pages") or site.get("sections") or []
     overview_lines = [
         f"- {p.get('title', 'Page')}: {p.get('summary', '')}"
         for p in all_pages[:12]
         if p.get("summary")
     ]
-    full_site_summary = "\n".join(overview_lines)
+    full_site_summary = "\n".join([tagline, *overview_lines])
 
     t_llm = time.perf_counter()
     raw_answer = await sarvam_client.generate_answer(

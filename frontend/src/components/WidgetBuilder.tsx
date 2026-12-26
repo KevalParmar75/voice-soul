@@ -15,9 +15,8 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import {
   Check,
-  ExternalLink,
+  Eye,
   FileUp,
-  Lock,
   Mic,
   Plus,
   RefreshCw,
@@ -36,6 +35,7 @@ const ALL_LANGUAGES = [
   { code: "mr-IN", label: "Marathi", native: "मराठी" },
   { code: "gu-IN", label: "Gujarati", native: "ગુજરાતી" },
   { code: "pa-IN", label: "Punjabi", native: "ਪੰਜਾਬੀ" },
+  { code: "od-IN", label: "Odia", native: "ଓଡ଼ିଆ" },
 ];
 
 const VOICE_OPTIONS = [
@@ -47,6 +47,7 @@ const VOICE_OPTIONS = [
   { value: "sahana_kn_customer", label: "Sahana · Kannada" },
   { value: "arnab_bn_conversation", label: "Arnab · Bengali" },
   { value: "ishita_mr_conversational", label: "Ishita · Marathi" },
+  { value: "ipsita_or_customer", label: "Ipsita · Odia" },
 ];
 
 const POSITION_OPTIONS = [
@@ -57,7 +58,8 @@ const POSITION_OPTIONS = [
 const ACCENT_OPTIONS = [
   { value: "#FF8A2A", label: "Saffron" },
   { value: "#ea580c", label: "Deep Saffron" },
-  { value: "#15132B", label: "Indigo" },
+  { value: "#3333CC", label: "Indigo" },
+  { value: "#15132B", label: "Midnight" },
   { value: "#0f766e", label: "Teal" },
   { value: "#2563eb", label: "Blue" },
   { value: "#7c3aed", label: "Violet" },
@@ -128,7 +130,7 @@ export function WidgetBuilder() {
   const [langs, setLangs] = useState<string[]>(["en-IN", "hi-IN", "gu-IN"]);
   const [voice, setVoice] = useState<string>("ishita_en_customer");
   const [position, setPosition] = useState<string>("bottom-right");
-  const [themeColor, setThemeColor] = useState<string>("#FF8A2A");
+  const [themeColor, setThemeColor] = useState<string>("#3333CC");
 
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState("");
@@ -308,44 +310,77 @@ export function WidgetBuilder() {
   const previewName = activeSite ? activeSite.name : name.trim() || "Your site";
   const previewLangs = activeSite ? activeSite.languages : langs;
 
+  const preview = (
+    <div className="svw-builder-preview">
+      <div className="svw-builder-preview-bar">
+        <span className="svw-mock-url">{previewName}</span>
+      </div>
+      <div className="svw-builder-preview-body">
+        <div className="svw-preview-bubble">
+          <span className="svw-preview-bubble-lang">
+            {previewLangs.slice(0, 3).join(" · ")}
+            {previewLangs.length > 3
+              ? ` +${previewLangs.length - 3}`
+              : ""}
+          </span>
+          <p className="svw-preview-bubble-text">
+            {previewGreeting}
+          </p>
+        </div>
+
+        <div
+          className={`svw-preview-fab ${
+            previewPos === "bottom-left" ? "is-left" : "is-right"
+          }`}
+          style={{ backgroundColor: previewColor, color: previewFabText }}
+        >
+          <Mic size={14} strokeWidth={2.3} aria-hidden="true" />
+          <span>Ask with Voice</span>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <section className="svw-builder-page" aria-labelledby="svw-builder-heading">
       <div className="svw-builder-container">
-        <header className="svw-builder-header">
-          <h1 id="svw-builder-heading" className="svw-section-title">
-            Widget builder
-          </h1>
-          <p className="svw-section-sub">
-            Your websites stay private to your account.
-          </p>
-        </header>
-
+        <div className={!user && !isLoading ? "svw-welcome" : undefined}>
+          <header className="svw-builder-header">
+            <h1 id="svw-builder-heading" className="svw-section-title">Widget builder</h1>
+            <p className="svw-section-sub">
+              {user ? "Manage your sites and copy your widget code."
+                : "Sign in to add your website, choose a voice and languages, and get your embed code."}
+            </p>
+            {!user && !isLoading && (
+              <>
+                <HStack gap={3} wrap="wrap">
+                  <Button
+                    label="Create account"
+                    className="svw-control" variant="primary"
+                    onClick={() => openAuthDialog("register")}
+                  />
+                  <Button
+                    label="Sign in"
+                    className="svw-control" variant="secondary"
+                    onClick={() => openAuthDialog("login")}
+                  />
+                </HStack>
+                <Link href="/demo" className="svw-text-link">Try the live demo</Link>
+              </>
+            )}
+          </header>
+          {!user && !isLoading && (
+            <aside className="svw-sample svw-panel">
+              <h2>Widget preview</h2>
+              {preview}
+            </aside>
+          )}
+        </div>
         {isLoading ? (
           <div className="svw-panel svw-panel--center">
             <Spinner size="md" label="Checking session..." />
           </div>
-        ) : !user ? (
-          <div className="svw-panel svw-panel--gate">
-            <Icon icon={Lock} color="accent" size="lg" />
-            <h2 className="svw-panel-title">Sign in to build your widget</h2>
-            <p className="svw-panel-desc">
-              Each account gets a private workspace so only you can view,
-              preview, and delete the sites you add.
-            </p>
-            <HStack gap={3} wrap="wrap" hAlign="center">
-              <Button
-                label="Create account"
-                variant="primary"
-                onClick={() => openAuthDialog("register")}
-              />
-              <Button
-                label="Sign in"
-                variant="secondary"
-                onClick={() => openAuthDialog("login")}
-              />
-            </HStack>
-          </div>
-        ) : (
+        ) : user && (
           <div className="svw-builder-grid">
             {/* Column 1: Widget list */}
             <aside className="svw-panel" aria-label="Your widgets">
@@ -408,7 +443,7 @@ export function WidgetBuilder() {
                             className="svw-icon-action"
                             aria-label={`Preview ${site.name}`}
                           >
-                            <ExternalLink size={14} aria-hidden="true" />
+                            <Eye size={14} aria-hidden="true" />
                           </Link>
                           <button
                             type="button"
@@ -491,7 +526,7 @@ export function WidgetBuilder() {
                           <Button
                             label={uploadingDoc ? "Uploading…" : "Upload file"}
                             size="sm"
-                            variant="secondary"
+                            className="svw-control" variant="secondary"
                             isDisabled={!activeSite}
                             isLoading={uploadingDoc}
                             icon={<Icon icon={FileUp} size="xsm" />}
@@ -577,7 +612,7 @@ export function WidgetBuilder() {
 
                   <Button
                     type="submit"
-                    variant="primary"
+                    className="svw-control" variant="primary"
                     width="100%"
                     isLoading={creating}
                     icon={<Icon icon={Plus} size="sm" />}
@@ -598,39 +633,11 @@ export function WidgetBuilder() {
                       className="svw-text-link"
                     >
                       Open full preview
-                      <ExternalLink size={13} aria-hidden="true" />
                     </Link>
                   )}
                 </div>
 
-                <div className="svw-builder-preview">
-                  <div className="svw-builder-preview-bar">
-                    <span className="svw-mock-url">{previewName}</span>
-                  </div>
-                  <div className="svw-builder-preview-body">
-                    <div className="svw-preview-bubble">
-                      <span className="svw-preview-bubble-lang">
-                        {previewLangs.slice(0, 3).join(" · ")}
-                        {previewLangs.length > 3
-                          ? ` +${previewLangs.length - 3}`
-                          : ""}
-                      </span>
-                      <p className="svw-preview-bubble-text">
-                        {previewGreeting}
-                      </p>
-                    </div>
-
-                    <div
-                      className={`svw-preview-fab ${
-                        previewPos === "bottom-left" ? "is-left" : "is-right"
-                      }`}
-                      style={{ backgroundColor: previewColor, color: previewFabText }}
-                    >
-                      <Mic size={14} strokeWidth={2.3} aria-hidden="true" />
-                      <span>Ask with Voice</span>
-                    </div>
-                  </div>
-                </div>
+                {preview}
               </div>
 
               <div className="svw-panel">
@@ -695,7 +702,7 @@ export function WidgetBuilder() {
           <HStack gap={2} hAlign="end" wrap="wrap">
             <Button
               label="Cancel"
-              variant="secondary"
+              className="svw-control" variant="secondary"
               isDisabled={deleting}
               onClick={() => {
                 setPendingDelete(null);

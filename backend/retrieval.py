@@ -28,19 +28,21 @@ STOPWORDS: Set[str] = {
 # Intentionally excludes generic verbs like "help"/"support"/"work" to avoid false positives on unanswerable queries.
 ALIAS_GROUPS: Tuple[Tuple[str, ...], ...] = (
     ("price", "pricing", "fee", "fees", "cost", "charge", "charges", "rate", "rates", "plan", "plans",
-     "daam", "kimat", "keemat", "kharcha", "shulk", "bhav", "dam", "કિંમત", "ફી", "ખર્ચ", "भाव", "फीस", "शुल्क", "कीमत"),
+     "daam", "kimat", "keemat", "kharcha", "shulk", "bhav", "dam", "કિંમત", "ફી", "ખર્ચ", "भाव", "फीस", "शुल्क", "कीमत",
+     "चार्ज", "चार्जेज", "फी", "फ़ीस", "दाम", "खर्च", "प्लान"),
     ("settlement", "settlements", "payout", "payouts", "transfer", "instant", "speed",
      "paisa", "kitna", "samay", "जल्दी", "सेटलमेंट", "પેઆઉટ", "સેટલમેન્ટ", "સમય"),
     ("gst", "tax", "invoice", "invoices", "invoicing", "bill", "billing", "receipt", "tally", "zoho", "cleartax",
-     "इनवॉइस", "बिल", "टैक्स", "ટેક્સ", "બિલ", "ઇનવોઇસ"),
+     "जीएसटी", "इनवॉइस", "इनवॉइसिंग", "बिल", "टैक्स", "ટેક્સ", "બિલ", "ઇનવોઇસ"),
     ("contact", "email", "phone", "human", "whatsapp", "hire",
      "sampark", "madad", "sahayta", "संपरक", "संपर्क", "मदद", "સંપર્ક", "મદદ"),
-    ("api", "sdk", "webhook", "webhooks", "integrate", "integration", "developer", "docs", "documentation", "rest"),
-    ("upi", "payment", "payments", "transaction", "transactions", "card", "credit", "netbanking", "bhugtan",
-     "भुगतान", "चुकवणी", "ચુકવણી", "પેમેન્ટ"),
+    ("api", "sdk", "webhook", "webhooks", "integrate", "integration", "developer", "docs", "documentation", "rest",
+     "एपीआई", "इंटीग्रेशन", "वेबहुक"),
+    ("upi", "यूपीआई", "यूपीआइ", "payment", "payments", "transaction", "transactions", "card", "credit", "netbanking", "bhugtan",
+     "भुगतान", "पेमेंट", "लेनदेन", "ट्रांजेक्शन", "चुकवणी", "ચુકવણી", "પેમેન્ટ"),
     ("project", "projects", "portfolio", "app", "apps", "repo", "github"),
     ("refund", "refunds", "cancel", "cancellation", "wapsi", "रिफंड", "રિફંડ"),
-    ("language", "languages", "lang", "hindi", "gujarati", "tamil", "telugu", "kannada", "bengali", "marathi", "malayalam", "punjabi", "english", "bhasha", "भाषा", "ભાષા"),
+    ("language", "languages", "lang", "hindi", "gujarati", "tamil", "telugu", "kannada", "bengali", "marathi", "malayalam", "punjabi", "odia", "ଓଡ଼ିଆ", "english", "bhasha", "भाषा", "ભાષા", "ଭାଷା"),
 )
 
 _ALIAS_MAP: Dict[str, Set[str]] = {}
@@ -246,6 +248,32 @@ def retrieve(
     threshold = DEFAULT_MIN_SCORE if min_score is None else float(min_score)
     items = site.get("pages") or site.get("sections") or site.get("chunks") or []
     faqs = site.get("faqs") or []
+
+    # Spoken questions and their translations often describe settlement without naming it.
+    if re.search(
+        r"(?:पैसे|पैसा|रकम|भुगतान|पेमेंट).{0,40}(?:कब|कितनी देर|कितना समय|कितने दिन)"
+        r"|(?:પૈસા|રકમ|ચુકવણી).{0,40}(?:ક્યારે|કેટલ[ોાી] સમય|કેટલા દિવસ|કેટલી વાર)"
+        r"|\b(?:when|how (?:soon|long|much time|many days))\b.{0,70}\b(?:money|funds|paid|payouts?|payments?)\b"
+        r"|\b(?:money|funds|payments?)\b.{0,40}\b(?:reach|credited|arrive|deposited)\b",
+        query, re.IGNORECASE,
+    ):
+        query += " settlement speed"
+
+    # Index the site's own description for overview questions only. A brand
+    # name alone must not make unrelated questions look answerable.
+    description = site.get("description") or (site.get("meta") or {}).get("tagline")
+    if description and re.search(
+        r"(?:कंपनी|कम्पनी|वेबसाइट|आप)\s+(?:क्या काम|क्या|कौन सा काम)\s+करत"
+        r"|(?:कंपनी|वेबसाइट) के बारे में बता"
+        r"|\bwhat (?:kind of work )?(?:does (?:your|this) company|do you) do\b"
+        r"|\bwhat (?:kind of )?(?:services|products) (?:does (?:your|this) company|do you) (?:offer|provide)\b",
+        query, re.IGNORECASE,
+    ):
+        items = [*items, {
+            "title": site.get("name") or "Overview", "url": site.get("url", ""),
+            "text": description, "summary": description, "keywords": ["overview"],
+        }]
+        query += " overview"
 
     exact_tokens = tokenize(query, remove_stopwords=True, expand_aliases=False)
     expanded_tokens = tokenize(query, remove_stopwords=True, expand_aliases=True)

@@ -19,6 +19,14 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: `
+          try {
+            const mode = localStorage.getItem("svw_color_mode");
+            document.documentElement.dataset.svwMode =
+              mode === "dark" || (mode === "system" && matchMedia("(prefers-color-scheme: dark)").matches)
+                ? "dark" : "light";
+          } catch {}
+        ` }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
           rel="preconnect"
