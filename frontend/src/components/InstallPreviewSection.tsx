@@ -60,20 +60,30 @@ export function InstallPreviewSection() {
             </pre>
           </div>
 
-          <div className="svw-mock-browser" aria-label="Sample website preview">
+          <div className="svw-mock-browser svw-sample" aria-label="Sample website preview">
             <div className="svw-mock-bar">
               <span className="svw-mock-url">example.in</span>
             </div>
-            <div className="svw-mock-body">
-              <div className="svw-mock-line svw-mock-line--lg" />
-              <div className="svw-mock-line svw-mock-line--md" />
-              <div className="svw-mock-line svw-mock-line--sm" />
-
+            <div className="svw-builder-preview-body">
               {showWidget && (
-                <div className="svw-mock-widget" aria-hidden="true">
-                  <Mic size={16} strokeWidth={2.2} />
-                  <span>Ask with Voice</span>
-                </div>
+                <>
+                  <div className="svw-preview-bubble">
+                    <span className="svw-preview-bubble-lang">
+                      en-IN · hi-IN · gu-IN
+                    </span>
+                    <p className="svw-preview-bubble-text">
+                      Hi! Ask me anything about this website.
+                    </p>
+                  </div>
+                  <div
+                    className="svw-preview-fab is-right"
+                    style={{ backgroundColor: "#3333CC", color: "#F4F5FA" }}
+                    aria-hidden="true"
+                  >
+                    <Mic size={14} strokeWidth={2.3} />
+                    <span>Ask with Voice</span>
+                  </div>
+                </>
               )}
             </div>
           </div>
