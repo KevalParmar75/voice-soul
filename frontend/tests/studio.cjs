@@ -1,0 +1,127 @@
+// Run against an isolated API with a disposable account. See docs/STUDIO.md.
+const { chromium } = require("playwright-core");
+const assert = require("node:assert/strict");
+const api = process.env.TEST_API;
+const token = process.env.TEST_TOKEN;
+assert(api && token);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  page.on("pageerror", (e) => console.log(e.message));
+  page.setDefaultTimeout(12000);
+  try {
+    await page.addInitScript(
+      (value) => localStorage.setItem("svw_auth_token", value),
+      token,
+    );
+    await page.route("**/api/**", async (route) => {
+      const url = new URL(route.request().url());
+      const response = await route.fetch({ url: api + url.pathname });
+      if (
+        process.env.TEST_CLONE_UI === "1" &&
+        url.pathname === "/api/studio" &&
+        route.request().method() === "GET"
+      ) {
+        await route.fulfill({
+          response,
+          json: { ...(await response.json()), available: true },
+        });
+        return;
+      }
+      await route.fulfill({ response });
+    });
+    await page.route("https://fonts.**", (r) => r.abort());
+    await page.goto("http://localhost:3000/studio", {
+      waitUntil: "domcontentloaded",
+      timeout: 90000,
+    });
+    const click = (name) =>
+      page.getByRole("button", { name, exact: true }).last().click();
+    await page.getByLabel("Active assistant").selectOption("");
+    await page.getByLabel("Assistant name").fill("North");
+    await click("Create assistant");
+    await page.getByLabel("Source type").selectOption("faq");
+    await page.getByLabel("Question", { exact: true }).fill("Refund policy");
+    await page
+      .getByLabel("Answer", { exact: true })
+      .fill("Refunds take thirty days.");
+    await click("Add source");
+    await page.getByText("Index updated").waitFor();
+    await click("Voice identity");
+    if (process.env.TEST_CLONE_UI === "1") {
+      await click("Create a custom voice");
+      await page.locator(".customVoices blockquote").waitFor();
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 850 });
+        assert(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+      }
+      await page.getByLabel("Voice name").fill("My test voice");
+      const submit = page.getByRole("button", {
+        name: "Verify and create voice",
+      });
+      assert(await submit.isDisabled());
+      await page.locator(".customVoices input[type=file]").setInputFiles({
+        name: "sample.wav",
+        mimeType: "audio/wav",
+        buffer: Buffer.from("invalid"),
+      });
+      await page.locator(".customVoices input[type=checkbox]").check();
+      await submit.click();
+      await page
+        .getByText(/Use a 10.*second mono|Sarvam is not configured/)
+        .waitFor();
+      await page.setViewportSize({ width: 1280, height: 850 });
+    }
+    await click("Save profile");
+    await page.getByText("Saved", { exact: true }).waitFor();
+    await click("Agent");
+    await page.getByLabel("Welcome message").fill("Welcome to North");
+    await click("Save agent");
+    await page.getByText("Saved", { exact: true }).waitFor();
+    await page.getByLabel("Question", { exact: true }).fill("Refund policy");
+    await click("Ask assistant");
+    await page
+      .locator("section strong")
+      .filter({ hasText: /thirty days/i })
+      .waitFor();
+    await click("Widget");
+    const frame = page.frameLocator("iframe[title='Live widget preview']");
+    await frame.getByText("Welcome to North").waitFor();
+    await page.getByRole("combobox", { name: "Theme" }).selectOption("dark");
+    await frame.locator("#svw-panel").waitFor();
+    await click("Save widget");
+    await page.getByText("Saved", { exact: true }).waitFor();
+    const snippet = await page.locator("article code").innerText();
+    assert(!snippet.includes(token));
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 850 });
+      assert(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+    }
+    await page.setContent(snippet);
+    await page.locator("#svw-fab").click();
+    await page.getByText("Welcome to North").waitFor();
+    assert.equal(
+      await page
+        .locator("#svw-panel")
+        .evaluate((el) => getComputedStyle(el).backgroundColor),
+      "rgb(15, 17, 21)",
+    );
+    console.log("Studio and embedded widget passed");
+  } catch (e) {
+    console.log((await page.locator("body").innerText()).slice(0, 550));
+    throw e;
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

@@ -10,6 +10,10 @@ Built for the **Sarvam AI Year-End Hackathon (Open Initiative Track)** by **Keva
 
 ## Documentation
 
+**Deploying on Render?** [Back up and migrate to Postgres before redeploying](docs/POSTGRES.md). Set server-side `DATABASE_URL` for durable application storage and configure a multilingual embedding endpoint for pgvector search.
+
+[Studio setup, API and deployment](docs/STUDIO.md) covers Content, Voice Identity, Agent and Widget Studio, daily usage limits and storage. [Custom voices](docs/STUDIO.md#custom-voices) support recording, spoken consent, multilingual preview and workspace-wide revocation through Sarvam Instant Voice Cloning.
+
 | Guide | What it covers |
 | --- | --- |
 | **[User Guide](docs/USER_GUIDE.md)** | Step-by-step walkthrough: creating a private widget, sitemap crawling, Document AI uploads, previewing JSON, embedding on HTML/Next.js/React, Intelligence Lab, and troubleshooting. |
@@ -66,7 +70,7 @@ FastAPI Backend (backend/main.py — Voice Soul API v0.3.0)
   └─ 9. Graceful Voice Output   → bulbul:v4-flash (preserves text answer even if TTS fails)
 ```
 
-Ingestion runs through `POST /api/sites` (SSRF-safe sitemap crawler or pasted text) and `POST /api/sites/{site_id}/documents` (Document AI upload), persisting one atomic JSON file per widget under `backend/data/sites/<site_id>.json`.
+Ingestion runs through `POST /api/sites` (SSRF-safe sitemap crawler or pasted text) and `POST /api/sites/{site_id}/documents` (Document AI upload), persisting assistants and searchable chunks in PostgreSQL, with JSON files available for local development.
 
 ---
 
@@ -75,6 +79,7 @@ Ingestion runs through `POST /api/sites` (SSRF-safe sitemap crawler or pasted te
 | Route | Access | Purpose |
 | --- | --- | --- |
 | `/` | Public | Voice demo, 11-language greeting preview, Gujarati conversation, use cases and installation preview. |
+| `/studio` | Signed-in | Manage assistants, sources, voice profiles, agent behavior, widget previews, deployment and usage. |
 | `/builder` | Signed-in | 3-column widget workspace: widget list (left), unified Content & style form + Document AI upload (center), live preview link & embed snippet (right). |
 | `/docs` | Public | Copy-ready install guide (HTML, Next.js, React / Vite) and script tag attribute reference. |
 | `/lab` | Public (demo) / Signed-in (own widgets) | Voice Soul Intelligence Lab: single query or 7-case batch probe with scores, citations, flags, stage latency bars, and raw JSON. |
@@ -104,7 +109,7 @@ voice-soul/
 │   ├── multilingual.py      # Script detection, history continuity, speaker mapping, localized fallbacks
 │   ├── security.py          # URL/SSRF guard, safe_httpx_get, RateLimiter, upload & CORS checks
 │   ├── auth.py              # scrypt auth, expiring Bearer sessions, mtime-cached atomic JSON
-│   ├── store.py             # Per-site JSON storage, legacy migration, seeded demo-payflow
+│   ├── store.py             # Site storage, JSON compatibility and default demos
 │   ├── requirements.txt
 │   ├── .env.example
 │   ├── eval/                # benchmark_dataset.json, run_eval.py, results.json, results.md
@@ -237,7 +242,7 @@ See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for Next.js (`next/script`), React 
 
 ## Testing & Reproducible Benchmark
 
-### Automated Test Suite (32 Tests)
+### Automated Test Suite
 
 ```powershell
 # Backend unit & regression tests (retrieval, multilingual, pipeline, security, gzip decoding, eval)

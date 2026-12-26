@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 import security
+import database
+from psycopg.errors import UniqueViolation
 
 DATA_DIR = Path(__file__).parent / "data"
 USERS_FILE = DATA_DIR / "users.json"
@@ -154,7 +156,7 @@ def register_user(email: str, password: str, name: str) -> Dict:
         raise ValueError(f"Password must be at most {MAX_PASSWORD_LENGTH} characters.")
     clean_name = name.strip() or norm_email.split("@")[0]
 
-    users = _load_json(USERS_FILE)
+    users = {} if database.pool else _load_json(USERS_FILE)
     for existing in users.values():
         if existing.get("email") == norm_email:
             raise ValueError("An account with this email already exists.")
@@ -167,6 +169,12 @@ def register_user(email: str, password: str, name: str) -> Dict:
         "password_hash": hash_password(password),
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
+    if database.pool:
+        try:
+            database.write("user",user_id,user)
+        except UniqueViolation:
+            raise ValueError("An account with this email already exists.")
+        return user
     users[user_id] = user
     _save_json(USERS_FILE, users)
     return user
@@ -177,6 +185,10 @@ def authenticate_user(email: str, password: str) -> Optional[Dict]:
     if len(password) > MAX_PASSWORD_LENGTH:
         verify_password("x", _DUMMY_PASSWORD_HASH)
         return None
+    if database.pool:
+        user=database.user_by_email(norm_email)
+        valid=verify_password(password,user["password_hash"] if user else _DUMMY_PASSWORD_HASH)
+        return user if valid else None
     users = _load_json(USERS_FILE)
     for user in users.values():
         if user.get("email") == norm_email:
@@ -192,17 +204,23 @@ def create_session(user_id: str) -> str:
     token = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
     ttl_seconds = _get_session_ttl_seconds()
-    sessions = _load_json(SESSIONS_FILE)
-    sessions[token] = {
+    session = {
         "user_id": user_id,
         "created_at": now.isoformat(),
         "expires_at": (now + timedelta(seconds=ttl_seconds)).isoformat(),
     }
-    _save_json(SESSIONS_FILE, sessions)
+    if database.pool:
+        database.write("session",database.token_key(token),session)
+    else:
+        sessions = _load_json(SESSIONS_FILE)
+        sessions[token] = session
+        _save_json(SESSIONS_FILE, sessions)
     return token
 
 
 def revoke_session(token: str) -> None:
+    if database.pool:
+        return database.revoke(token)
     sessions = _load_json(SESSIONS_FILE)
     if token in sessions:
         del sessions[token]
@@ -212,6 +230,12 @@ def revoke_session(token: str) -> None:
 def get_user_by_token(token: Optional[str]) -> Optional[Dict]:
     if not token:
         return None
+    if database.pool:
+        session=database.read("session",database.token_key(token))
+        if session and _is_session_expired(session,datetime.now(timezone.utc),_get_session_ttl_seconds()):
+            database.revoke(token)
+            return None
+        return database.read("user",session["user_id"]) if session else None
     sessions = _load_json(SESSIONS_FILE)
     now = datetime.now(timezone.utc)
     ttl_seconds = _get_session_ttl_seconds()

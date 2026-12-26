@@ -8,3 +8,5 @@ python-multipart>=0.0.12
 pydantic>=2.9.0
 # Optional (for JS-rendered SPA fallback):
 # pip install "scrapling[fetchers]" && scrapling install
+pypdf>=6
+psycopg[binary,pool]>=3.2,<4

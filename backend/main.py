@@ -13,20 +13,39 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 import auth
+import database
+import semantic
 import extractor
 import multilingual
 import retrieval
 import sarvam_client
 import security
 import store
+import studio
+import meter
 
 load_dotenv()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    yield
-    await sarvam_client.close_http_clients()
+    database.start()
+    worker = None
+    try:
+        if database.pool:
+            for demo in (store.DEFAULT_DEMO_SITE,store.DEFAULT_VOICE_SOUL_SITE):
+                if not database.load_site(demo["id"]):
+                    store.save_site(demo)
+        settings = semantic.config()
+        if settings:
+            worker = asyncio.create_task(semantic.worker(settings))
+        yield
+    finally:
+        if worker:
+            worker.cancel()
+            await asyncio.gather(worker,return_exceptions=True)
+        database.stop()
+        await sarvam_client.close_http_clients()
 
 
 app = FastAPI(title="Voice Soul API", version="0.3.0", lifespan=lifespan)
@@ -102,6 +121,8 @@ def health():
     return {
         "status": "ok",
         "sarvam_configured": sarvam_client.get_api_key() is not None,
+        "storage": "postgres" if database.pool else "files",
+        "embeddings_configured":bool(database.pool and semantic.config()),
     }
 
 
@@ -180,6 +201,8 @@ def get_site(site_id: str, user: Dict = Depends(get_current_user)):
 
 @app.post("/api/sites")
 async def create_site(req: CreateSiteRequest, user: Dict = Depends(get_current_user)):
+    meter.begin(user["id"],"creates")
+    meter.begin(user["id"],"indexes")
     slug = re.sub(r"[^a-z0-9]+", "-", req.name.lower()).strip("-") or "site"
     site_id = f"{slug}-{uuid.uuid4().hex[:6]}"
     target_url = req.url.strip() or f"https://example.com/{site_id}"
@@ -253,7 +276,8 @@ async def upload_document(
     if site.get("owner_id") != user["id"]:
         raise HTTPException(status_code=403, detail="You do not have access to this widget.")
 
-    file_bytes = await file.read()
+    meter.begin(user["id"],"indexes")
+    file_bytes = await file.read(15 * 1024 * 1024 + 1)
     try:
         security.validate_document_upload(
             filename=file.filename or "document.pdf",
@@ -272,12 +296,17 @@ async def upload_document(
             content_type=file.content_type or "application/pdf",
         )
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+        raise HTTPException(status_code=502, detail="Document processing failed")
 
     if not doc_text:
         raise HTTPException(status_code=400, detail="Could not extract any readable text from the document.")
 
     doc_title = re.sub(r"\.[^.]+$", "", safe_name).replace("_", " ").replace("-", " ").strip()
+    if "sources" in site:
+        src = studio.entry("document", doc_title or safe_name, doc_text[:6000])
+        studio.index(site, src, user, counted=True)
+        return store.get_site(site_id)
+
     raw_doc_page = {
         "url": f"doc://{safe_name}",
         "title": doc_title or "Uploaded Document",
@@ -292,6 +321,17 @@ async def upload_document(
         contact=site.get("contact"),
     )
 
+    with studio.lock:
+        current = studio.owned(site_id, user)
+        if "sources" in current:
+            src = studio.entry("document", doc_title or safe_name, doc_text[:6000])
+            studio.index(current, src, user, counted=True)
+            return store.get_site(site_id)
+        site = current
+        return _append_document(site, structured)
+
+
+def _append_document(site, structured):
     pages = list(site.get("pages") or [])
     new_page = structured["pages"][0]
     new_page["id"] = f"p{len(pages) + 1}"
@@ -309,7 +349,8 @@ async def upload_document(
 
 @app.delete("/api/sites/{site_id}")
 def delete_site(site_id: str, user: Dict = Depends(get_current_user)):
-    result = store.delete_site_for_owner(site_id, user["id"])
+    with studio.lock:
+        result = store.delete_site_for_owner(site_id, user["id"])
     if result is None:
         raise HTTPException(status_code=404, detail="Site not found")
     if result == "forbidden":
@@ -339,6 +380,22 @@ async def voice_ask(
     if not site:
         raise HTTPException(status_code=404, detail="Site not found")
 
+    if site.get("id",site_id) != site_id:
+        raise HTTPException(404,"Unknown assistant")
+    meter.begin(site.get("owner_id"),"turns")
+    agent = site.get("agent") or {}
+    voice_args = {"pace":site["profile"]["pace"]} if site.get("profile") else {}
+    async def synthesize(text, language_code, speaker, **options):
+        if speaker.startswith("custom-"):
+            try:
+                audio = await studio.cloning.speak(site["owner_id"], speaker, text, language_code, options.get("pace", 1))
+                return audio, None
+            except HTTPException:
+                return None, "Voice unavailable"
+        return await sarvam_client.safe_text_to_speech(text=text, language_code=language_code, speaker=speaker, **options)
+
+    if agent and language_code not in site["languages"]:
+        language_code = agent["default"]
     t_start = time.perf_counter()
     stage_ms: Dict[str, int] = {}
     requested_lang = (language_code or "unknown").strip()[:16]
@@ -359,7 +416,7 @@ async def voice_ask(
         )
         stage_ms["stt"] = 0
     elif audio is not None:
-        audio_bytes = await audio.read()
+        audio_bytes = await audio.read(10 * 1024 * 1024 + 1)
         try:
             security.validate_audio_upload(
                 filename=audio.filename or "audio.webm",
@@ -380,7 +437,7 @@ async def voice_ask(
                 keyterms=site.get("keyterms"),
             )
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"Speech recognition failed: {exc}")
+            raise HTTPException(status_code=502, detail="Speech recognition unavailable")
         stage_ms["stt"] = int((time.perf_counter() - t_stt) * 1000)
 
         if not transcript or not transcript.strip():
@@ -391,10 +448,10 @@ async def voice_ask(
                 supported_languages=site.get("languages"),
             )
             empty_msg = multilingual.localized_message("empty_audio", fallback_lang, site["name"])
-            audio_b64, tts_err = await sarvam_client.safe_text_to_speech(
+            audio_b64, tts_err = await synthesize(
                 text=empty_msg,
                 language_code=fallback_lang,
-                speaker=site.get("voice", "ishita_en_customer"),
+                speaker=site.get("voice", "ishita_en_customer"), **voice_args,
             )
             return {
                 "site_id": site_id,
@@ -407,7 +464,7 @@ async def voice_ask(
                 "language_source": lang_source,
                 "answer": empty_msg,
                 "audio_base64": audio_b64,
-                "tts_error": tts_err,
+                "tts_error": "Speech generation unavailable" if tts_err else None,
                 "citations": [],
                 "intent": "empty_audio",
                 "needs_human": False,
@@ -437,6 +494,11 @@ async def voice_ask(
     else:
         raise HTTPException(status_code=400, detail="Provide either audio file or text_query")
 
+    if agent and detected_lang not in site["languages"]:
+        detected_lang, lang_source = agent["default"], "assistant default"
+    if agent.get("unknown") == "Abstain":
+        contact, has_contact = {}, False
+
     def _base_payload(
         *,
         answer: str,
@@ -464,7 +526,7 @@ async def voice_ask(
             "language_source": lang_source,
             "answer": answer,
             "audio_base64": audio_b64,
-            "tts_error": tts_err,
+            "tts_error": "Speech generation unavailable" if tts_err else None,
             "citations": citations,
             "intent": intent,
             "needs_human": needs_human,
@@ -484,10 +546,10 @@ async def voice_ask(
     if is_injected:
         answer = multilingual.localized_message("injection", detected_lang, site["name"])
         t_tts = time.perf_counter()
-        audio_b64, tts_err = await sarvam_client.safe_text_to_speech(
+        audio_b64, tts_err = await synthesize(
             text=answer,
             language_code=detected_lang,
-            speaker=site.get("voice", "ishita_en_customer"),
+            speaker=site.get("voice", "ishita_en_customer"), **voice_args,
         )
         stage_ms["tts"] = int((time.perf_counter() - t_tts) * 1000)
         return _base_payload(
@@ -507,7 +569,7 @@ async def voice_ask(
         )
 
     # 3. Parallel Mayura cross-lingual translation + Sarvam Prism triage
-    tagline = (site.get("meta") or {}).get("tagline") or site.get("description", "")
+    tagline = agent.get("description") or (site.get("meta") or {}).get("tagline") or site.get("description", "")
     needs_translate = bool(detected_lang and not detected_lang.startswith("en"))
 
     async def timed_translate() -> Optional[str]:
@@ -532,10 +594,10 @@ async def voice_ask(
     if not prism.get("in_scope", True):
         answer = multilingual.localized_message("no_evidence", detected_lang, site["name"])
         t_tts = time.perf_counter()
-        audio_b64, tts_err = await sarvam_client.safe_text_to_speech(
+        audio_b64, tts_err = await synthesize(
             text=answer,
             language_code=detected_lang,
-            speaker=site.get("voice", "ishita_en_customer"),
+            speaker=site.get("voice", "ishita_en_customer"), **voice_args,
         )
         stage_ms["tts"] = int((time.perf_counter() - t_tts) * 1000)
         return _base_payload(
@@ -558,6 +620,7 @@ async def voice_ask(
     t_ret = time.perf_counter()
     retrieval_query = f"{transcript} {translated_query}" if translated_query else transcript
     ret = store.retrieve_with_scores(site, retrieval_query, top_k=4)
+    await semantic.augment(site, transcript, ret)
     stage_ms["retrieval"] = int((time.perf_counter() - t_ret) * 1000)
 
     sections = ret["items"]
@@ -571,12 +634,12 @@ async def voice_ask(
         stage_ms["semantic_match"] = int((time.perf_counter() - t_match) * 1000)
 
     if not sections and not faqs and not (wants_contact and has_contact):
-        answer = multilingual.localized_message("no_evidence", detected_lang, site["name"], contact)
+        answer = agent.get("fallback") or multilingual.localized_message("no_evidence", detected_lang, site["name"], contact)
         t_tts = time.perf_counter()
-        audio_b64, tts_err = await sarvam_client.safe_text_to_speech(
+        audio_b64, tts_err = await synthesize(
             text=answer,
             language_code=detected_lang,
-            speaker=site.get("voice", "ishita_en_customer"),
+            speaker=site.get("voice", "ishita_en_customer"), **voice_args,
         )
         stage_ms["tts"] = int((time.perf_counter() - t_tts) * 1000)
         return _base_payload(
@@ -602,7 +665,7 @@ async def voice_ask(
         for p in all_pages[:12]
         if p.get("summary")
     ]
-    full_site_summary = "\n".join([tagline, *overview_lines])
+    full_site_summary = "\n".join(overview_lines if agent else [tagline, *overview_lines])
 
     t_llm = time.perf_counter()
     raw_answer = await sarvam_client.generate_answer(
@@ -612,14 +675,15 @@ async def voice_ask(
         chunks=sections,
         faqs=faqs,
         contact=contact,
-        full_site_summary=full_site_summary,
+        full_site_summary=None if agent.get("grounding")=="Strict" else full_site_summary,
+        **({"agent":agent} if agent else {}),
         conversation_history=history,
     )
     stage_ms["llm"] = int((time.perf_counter() - t_llm) * 1000)
 
     abstained = raw_answer.strip() == "[ABSTAIN]" or "[ABSTAIN]" in raw_answer
     if abstained:
-        answer = multilingual.localized_message("no_evidence", detected_lang, site["name"], contact)
+        answer = agent.get("fallback") or multilingual.localized_message("no_evidence", detected_lang, site["name"], contact)
         citations: List[Dict] = []
     else:
         answer = raw_answer
@@ -627,10 +691,10 @@ async def voice_ask(
 
     # 6. Graceful TTS synthesis (never drops a successful text response!)
     t_tts = time.perf_counter()
-    audio_b64, tts_err = await sarvam_client.safe_text_to_speech(
+    audio_b64, tts_err = await synthesize(
         text=answer,
         language_code=detected_lang,
-        speaker=site.get("voice", "ishita_en_customer"),
+        speaker=site.get("voice", "ishita_en_customer"), **voice_args,
     )
     stage_ms["tts"] = int((time.perf_counter() - t_tts) * 1000)
 
@@ -650,3 +714,5 @@ async def voice_ask(
         audio_b64=audio_b64,
         tts_err=tts_err,
     )
+
+studio.install(app, get_current_user)

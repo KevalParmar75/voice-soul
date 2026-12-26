@@ -40,7 +40,7 @@ export function AppFrame({
           <div className="svw-container">
             <Link href="/" className="svw-brand" aria-label="Voice Soul home"><VoiceSoulLogo /></Link>
             <nav aria-label="Primary navigation">
-              {Object.entries({builder: "Builder", docs: "Docs", demo: "Live demo", lab: "Lab"}).map(([path, label]) => (
+              {Object.entries({studio: "Studio", builder: "Builder", docs: "Docs", demo: "Live demo", lab: "Lab"}).map(([path, label]) => (
                 <Link key={path} href={`/${path}`} aria-current={pathname === `/${path}` ? "page" : undefined}>{label}</Link>
               ))}
             </nav>

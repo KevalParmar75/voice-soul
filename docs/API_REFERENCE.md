@@ -346,3 +346,7 @@ Each widget is stored atomically at `backend/data/sites/<site_id>.json`:
 ```
 
 When served via `store.py`, compatibility fields `sections` and `chunks` are derived on read from `pages` (if absent) so older UI consumers continue working cleanly.
+
+## Assistant Studio
+
+See [Studio API and deployment](STUDIO.md#api) for the authenticated /api/studio routes, public widget configuration, usage limits and existing assistant compatibility.

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import retrieval
+import database
 
 DATA_DIR = Path(__file__).parent / "data"
 SITES_DIR = DATA_DIR / "sites"
@@ -841,7 +842,7 @@ def _with_compat_chunks(site: Dict) -> Dict:
 def list_sites_for_owner(owner_id: str) -> List[Dict]:
     return [
         _with_compat_chunks(s)
-        for s in _load_all()
+        for s in (database.list_sites(owner_id) if database.pool else _load_all())
         if s.get("owner_id") == owner_id and not s.get("is_public_demo")
     ]
 
@@ -852,6 +853,9 @@ def get_public_demo_site() -> Dict:
 
 
 def get_site(site_id: str) -> Optional[Dict]:
+    if database.pool:
+        site = database.load_site(site_id)
+        return _with_compat_chunks(site) if site else None
     _ensure_store()
     path = _site_path(site_id)
     if not path.exists():
@@ -872,6 +876,10 @@ def get_site(site_id: str) -> Optional[Dict]:
 
 
 def save_site(site: Dict) -> Dict:
+    if database.pool:
+        with database.pool.connection() as db:
+            database.save_site(db,site)
+        return _with_compat_chunks(site)
     _ensure_store()
     path = _site_path(site["id"])
     _atomic_write_json(path, site)
@@ -884,6 +892,8 @@ def save_site(site: Dict) -> Dict:
 
 
 def delete_site_for_owner(site_id: str, owner_id: str) -> Optional[str]:
+    if database.pool:
+        return database.delete_site(site_id,owner_id)
     _ensure_store()
     path = _site_path(site_id)
     if not path.exists():

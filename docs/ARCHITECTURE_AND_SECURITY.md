@@ -27,7 +27,8 @@
 - **Safe HTTP fetching:** `security.safe_httpx_get` enforces manual per-hop redirect validation, a 2 MB response body cap, and strips stale `content-encoding`/`content-length`/`transfer-encoding` headers after `iter_bytes()` decompression to prevent double-decode errors on gzip/br responses.
 - **Crawler:** Sitemap-first (`robots.txt` + `/sitemap.xml` + `/sitemap_index.xml` with recursive `<sitemapindex>`) using Scrapling (`Fetcher` / optional `DynamicFetcher`) with `safe_httpx_get` fallback, cross-page boilerplate removal, duplicate content-hash skip, and structural FAQ extraction (`FAQPage` JSON-LD, `<details>`, `<dl>`, question headings).
 - **Document AI:** Optional PDF/image uploads (`<= 15 MB`, allowlisted extensions + MIME + magic-byte check) parsed via `POST /doc-ai/v1/job/parse` (polled via `/status` and `/results`) and merged into the site's JSON.
-- **Per-site JSON storage:** Atomic temp-file + `fsync` + `os.replace` writes to `backend/data/sites/<site_id>.json` with mtime-aware in-memory caching and non-destructive migration from legacy `sites.json`.
+- **Production storage** uses [PostgreSQL with pgvector](POSTGRES.md) on Render. Back up existing data before redeploying.
+- **Local JSON storage:** Atomic temp-file + `fsync` + `os.replace` writes to `backend/data/sites/<site_id>.json` with mtime-aware in-memory caching and non-destructive migration from legacy `sites.json`.
 
 ### Frontend Architecture (`frontend/`)
 - The frontend uses Next.js 15 App Router, React 19 and Astryx. The theme defaults to light and saves the visitor’s preference locally.
@@ -124,3 +125,7 @@ Generated `2026-12-25` on `voice-soul-payflow-benchmark` v`1.0` (`25` cases, `mo
 2. **Builder (`/builder`):** Sign in → show private 3-column workspace, add a URL (sitemap-first crawler) or attach a PDF via **Document AI**, copy the 1-line `<script>` tag.
 3. **Preview (`/preview/[siteId]`):** Open the preview — show crawled pages, structured summaries, auto-extracted FAQs, and raw JSON.
 4. **Intelligence Lab (`/lab`):** Click **Run preset batch (7)** — show EN, HI, GU, Hinglish, unanswerable abstention, human escalation contact handoff, prompt-injection blocking, BM25 scores, citations, and per-stage latency bars live.
+
+## Studio extension
+
+See [Studio architecture and storage](STUDIO.md) for assistant ownership, source isolation, deployment limits and provider handling. The Studio crawler and local upload parser have separate limits from the original Builder.

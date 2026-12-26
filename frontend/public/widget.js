@@ -1,4 +1,4 @@
-(function () {
+(async function () {
   if (window.__SARVAM_VOICE_WIDGET_LOADED__) return;
   window.__SARVAM_VOICE_WIDGET_LOADED__ = true;
 
@@ -58,13 +58,27 @@
   const apiUrl = (
     script?.getAttribute("data-api-url") || "http://localhost:8000"
   ).replace(/\/+$/, "");
-  const themeColor = sanitizeColor(script?.getAttribute("data-theme-color"));
-  const position = script?.getAttribute("data-position") || "bottom-right";
-  const langs = (script?.getAttribute("data-langs") || "en-IN,hi-IN,ta-IN,te-IN")
+  let config = {};
+  if (script?.dataset.preview) {
+    config = JSON.parse(decodeURIComponent(script.dataset.preview));
+  } else if (script?.hasAttribute("data-studio")) {
+    try {
+      const res = await fetch(apiUrl + "/api/widget/" + encodeURIComponent(siteId), {cache:"no-store"});
+      if (!res.ok) throw new Error();
+      config = await res.json();
+    } catch {
+      console.warn("Voice Soul could not load the assistant.");
+      window.__SARVAM_VOICE_WIDGET_LOADED__ = false;
+      return;
+    }
+  }
+  const themeColor = sanitizeColor(config.primary || script?.getAttribute("data-theme-color"));
+  const position = config.position || script?.getAttribute("data-position") || "bottom-right";
+  const langs = config.languages || (script?.getAttribute("data-langs") || "en-IN,hi-IN,ta-IN,te-IN")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  const greeting =
+  const greeting = config.welcome ||
     script?.getAttribute("data-greeting") ||
     "Namaste! Ask me anything in your language.";
 
@@ -94,7 +108,7 @@
     <style>
       :host { all: initial; font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif; }
       .svw-root { position: fixed; bottom: 24px; ${isLeft ? "left: 24px;" : "right: 24px;"} z-index: 2147483647; display: flex; flex-direction: column; align-items: ${isLeft ? "flex-start" : "flex-end"}; gap: 12px; }
-      .svw-panel { width: 340px; max-width: calc(100vw - 32px); background: #0f1115; color: #f4f4f5; border: 1px solid #27272a; border-radius: 18px; box-shadow: 0 20px 50px rgba(0,0,0,0.45); overflow: hidden; display: none; flex-direction: column; }
+      .svw-panel { max-height:calc(100dvh - 112px); width: 340px; max-width: calc(100vw - 32px); background: #0f1115; color: #f4f4f5; border: 1px solid #27272a; border-radius: 18px; box-shadow: 0 20px 50px rgba(0,0,0,0.45); overflow: hidden; display: none; flex-direction: column; }
       .svw-panel.open { display: flex; animation: svw-pop 0.18s ease-out; }
       @keyframes svw-pop { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
       .svw-head { padding: 14px 16px; background: #16181d; border-bottom: 1px solid #27272a; display: flex; align-items: center; justify-content: space-between; }
@@ -116,7 +130,7 @@
       .svw-cite { font-size: 10px; padding: 2px 7px; border-radius: 6px; background: #27272a; color: #d4d4d8; text-decoration: none; }
       .svw-cite:hover { color: #fff; background: #3f3f46; }
       .svw-foot { padding: 12px 14px; border-top: 1px solid #27272a; display: flex; align-items: center; gap: 8px; background: #16181d; }
-      .svw-input { flex: 1; background: #0f1115; border: 1px solid #27272a; color: #f4f4f5; border-radius: 10px; padding: 8px 10px; font-size: 13px; outline: none; }
+      .svw-input { min-width:0; flex: 1; background: #0f1115; border: 1px solid #27272a; color: #f4f4f5; border-radius: 10px; padding: 8px 10px; font-size: 13px; outline: none; }
       .svw-input:focus { border-color: ${themeColor}; }
       .svw-mic { width: 38px; height: 38px; border-radius: 999px; border: none; background: ${themeColor}; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 16px; transition: transform 0.12s, background-color 0.2s, opacity 0.2s; }
       .svw-mic:hover:not(:disabled) { transform: scale(1.05); }
@@ -166,7 +180,7 @@
     </div>
   `;
 
-  let selectedLang = langs[0] || "en-IN";
+  let selectedLang = config.default || langs[0] || "en-IN";
   let currentState = "idle"; // idle | recording | processing | speaking | error
   let recorder = null;
   let activeStream = null;
@@ -188,6 +202,40 @@
 
   // Insert greeting strictly as textContent to prevent XSS.
   greetingEl.textContent = greeting;
+  if (config.name) {
+    const brand = shadow.querySelector(".svw-brand");
+    brand.lastChild.textContent = " " + config.name;
+    if (config.avatar && /^https:\/\//.test(config.avatar)) {
+      const avatar = new Image(26,26);
+      avatar.referrerPolicy = "no-referrer";
+      avatar.alt = "";
+      avatar.style.borderRadius = "50%";
+      avatar.src = config.avatar;
+      brand.prepend(avatar);
+    }
+    greetingEl.lang = config.greeting_language;
+    greetingEl.hidden = config.greeting === false;
+    if (config.width) panel.style.width = Number(config.width) + "px";
+    if (config.auto_open) panel.classList.add("open");
+    if (config.launcher === "Compact") {
+      fab.querySelector("span").hidden = true;
+      fab.setAttribute("aria-label","Open " + config.name);
+    }
+    if (config.microphone === false) micBtn.style.display = "none";
+    statusEl.textContent = config.microphone === false ? "Type and press Enter" : config.permission || "Click the mic or type";
+    if (config.accent) micBtn.style.background = sanitizeColor(config.accent);
+    if (config.theme === "light" || (config.theme === "system" && matchMedia("(prefers-color-scheme: light)").matches)) {
+      const style = document.createElement("style");
+      style.textContent = `
+        .svw-panel,.svw-input,.svw-lang {background:white;color:#222336;border-color:#dddde5}
+        .svw-head,.svw-foot,.svw-msg {background:#f3f4fa;color:#222336;border-color:#dddde5}
+        .svw-langs {border-color:#dddde5}
+        .svw-close,.svw-status {color:#54566a}
+        .svw-lang.active {color:#202138}
+        .svw-status.error {color:#a42e17}`;
+      shadow.appendChild(style);
+    }
+  }
 
   function setState(nextState, statusText) {
     currentState = nextState;
@@ -395,7 +443,7 @@
       const timing = data.latency_ms ? ` · ${data.latency_ms}ms` : "";
       const baseStatus = `Answered (${resolvedLang})${timing}`;
 
-      if (data.audio_base64) {
+      if (data.audio_base64 && config.autoplay !== false) {
         try {
           const audio = new Audio(`data:audio/wav;base64,${data.audio_base64}`);
           activeAudio = audio;
