@@ -7,7 +7,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { CodeBlock } from "@astryxdesign/core/CodeBlock";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Selector } from "@astryxdesign/core/Selector";
+import { Dropdown, voiceChoice } from "./Dropdown";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
@@ -39,15 +39,15 @@ const ALL_LANGUAGES = [
 ];
 
 const VOICE_OPTIONS = [
-  { value: "ishita_en_customer", label: "Ishita · English" },
-  { value: "roopa_hi_conversational", label: "Roopa · Hindi" },
-  { value: "ishita_enhi_customer", label: "Ishita · Hinglish" },
-  { value: "nila_ta_customer", label: "Nila · Tamil" },
-  { value: "sravani_te_companion", label: "Sravani · Telugu" },
-  { value: "sahana_kn_customer", label: "Sahana · Kannada" },
-  { value: "arnab_bn_conversation", label: "Arnab · Bengali" },
-  { value: "ishita_mr_conversational", label: "Ishita · Marathi" },
-  { value: "ipsita_or_customer", label: "Ipsita · Odia" },
+  voiceChoice("ishita_en_customer", "English"),
+  voiceChoice("roopa_hi_conversational", "Hindi"),
+  voiceChoice("ishita_enhi_customer", "Hinglish"),
+  voiceChoice("nila_ta_customer", "Tamil"),
+  voiceChoice("sravani_te_companion", "Telugu"),
+  voiceChoice("sahana_kn_customer", "Kannada"),
+  voiceChoice("arnab_bn_conversation", "Bengali"),
+  voiceChoice("ishita_mr_conversational", "Marathi"),
+  voiceChoice("ipsita_or_customer", "Odia"),
 ];
 
 const POSITION_OPTIONS = [
@@ -63,7 +63,10 @@ const ACCENT_OPTIONS = [
   { value: "#0f766e", label: "Teal" },
   { value: "#2563eb", label: "Blue" },
   { value: "#7c3aed", label: "Violet" },
-];
+].map(option => ({
+  ...option,
+  icon: <span className="svw-swatch" style={{ background: option.value }} />,
+}));
 
 export type SiteSection = {
   id: string;
@@ -577,34 +580,31 @@ export function WidgetBuilder() {
                   </fieldset>
 
                   <div className="svw-form-pair">
-                    <Selector
+                    <Dropdown
                       label="Voice"
                       options={VOICE_OPTIONS}
                       value={voice}
                       onChange={(val) => {
                         if (val) setVoice(val);
                       }}
-                      width="100%"
                     />
-                    <Selector
+                    <Dropdown
                       label="Position"
                       options={POSITION_OPTIONS}
                       value={position}
                       onChange={(val) => {
                         if (val) setPosition(val);
                       }}
-                      width="100%"
                     />
                   </div>
 
-                  <Selector
+                  <Dropdown
                     label="Accent color"
                     options={ACCENT_OPTIONS}
                     value={themeColor}
                     onChange={(val) => {
                       if (val) setThemeColor(val);
                     }}
-                    width="100%"
                   />
 
                   {formError && <Banner status="error" title={formError} />}

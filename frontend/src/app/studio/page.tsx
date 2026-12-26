@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { AppFrame } from "@/components/AppFrame";
 import { API_URL, useApp } from "@/components/AppProvider";
+import { Dropdown, voiceChoice } from "@/components/Dropdown";
 import "./studio.css";
 import { CustomVoices, type CustomCatalog } from "./CustomVoices";
 
@@ -125,17 +126,29 @@ function Select({
   options: string[];
   onChange: (s: string) => void;
 }) {
+  const titles: Record<string, string> = {
+    faq: "FAQ",
+    website: "Website",
+    document: "Document",
+    manual: "Manual entry",
+    business: "Business information",
+    product: "Product information",
+    policy: "Policy",
+    "bottom-left": "Bottom left",
+    "bottom-right": "Bottom right",
+  };
   return (
-    <label>
-      {label}
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map((o) => (
-          <option key={o} value={o}>
-            {o.endsWith("-IN") ? language(o) : o}
-          </option>
-        ))}
-      </select>
-    </label>
+    <Dropdown
+      label={label}
+      value={value}
+      onChange={onChange}
+      options={options.map((o) => ({
+        value: o,
+        label: o.endsWith("-IN")
+          ? language(o)
+          : titles[o] || o[0].toUpperCase() + o.slice(1),
+      }))}
+    />
   );
 }
 
@@ -276,22 +289,20 @@ function Workspace() {
     <>
       <aside>
         <small>WORKSPACE</small>
-        <select
-          aria-label="Active assistant"
-          disabled={busy}
+        <Dropdown
+          label="Active assistant"
+          isLabelHidden
+          isDisabled={busy}
           value={id}
-          onChange={(e) => {
-            choose(e.target.value);
+          onChange={(next) => {
+            choose(next);
             switchTab(0);
           }}
-        >
-          <option value="">New assistant</option>
-          {data.assistants.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: "", label: "New assistant" },
+            ...data.assistants.map((s) => ({ value: s.id, label: s.name })),
+          ]}
+        />
         <button
           disabled={busy}
           onClick={() => {
@@ -670,27 +681,25 @@ function Voice({
           SARVAM · {isCustom ? "CUSTOM VOICE" : "BULBUL V4 FLASH"} ·{" "}
           {data.available ? "Configured" : "Offline"}
         </small>
-        <label>
-          Reuse a brand profile
-          <select
-            value=""
-            onChange={(e) => {
-              const other = data.assistants.find(
-                (s) => s.id === e.target.value,
-              );
-              if (other?.profile) set(other.profile);
-            }}
-          >
-            <option value="">Copy from another assistant</option>
-            {data.assistants
-              .filter((s) => s.profile && s.id !== site.id)
-              .map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.profile?.name} · {s.name}
-                </option>
-              ))}
-          </select>
-        </label>
+        <Dropdown
+          label="Reuse a brand profile"
+          placeholder={
+            data.assistants.some((s) => s.profile && s.id !== site.id)
+              ? "Copy from another assistant"
+              : "No other profiles yet"
+          }
+          value=""
+          onChange={(id) => {
+            const profile = data.assistants.find((s) => s.id === id)?.profile;
+            if (profile) set(profile);
+          }}
+          options={data.assistants
+            .filter((s) => s.profile && s.id !== site.id)
+            .map((s) => ({
+              value: s.id,
+              label: s.profile!.name + " · " + s.name,
+            }))}
+        />
         <label>
           Profile name
           <input
@@ -708,26 +717,24 @@ function Voice({
             onChange={(e) => set({ ...p, description: e.target.value })}
           />
         </label>
-        <label>
-          Voice and language
-          <select
-            value={p.speaker}
-            onChange={(e) => set({ ...p, speaker: e.target.value })}
-          >
-            {Object.entries(custom)
+        <Dropdown
+          label="Voice and language"
+          value={p.speaker}
+          onChange={(speaker) => set({ ...p, speaker })}
+          options={[
+            ...Object.entries(custom)
               .filter(([, v]) => !v.revoked)
-              .map(([id, v]) => (
-                <option key={id} value={id}>
-                  {v.name} · Custom
-                </option>
-              ))}
-            {Object.entries(data.voices).map(([id, lang]) => (
-              <option key={id} value={id}>
-                {language(lang)} · {id.replaceAll("_", " ")}
-              </option>
-            ))}
-          </select>
-        </label>
+              .map(([value, v]) => ({
+                value,
+                label: v.name,
+                description: "Custom voice",
+                icon: <AudioLines size={17} aria-hidden />,
+              })),
+            ...Object.entries(data.voices).map(([id, lang]) =>
+              voiceChoice(id, language(lang)),
+            ),
+          ]}
+        />
         <p>
           {isCustom
             ? "This voice speaks all enabled languages. Save the profile to apply it."
@@ -938,20 +945,13 @@ function AgentEditor({
       >
         <h2>Test saved assistant</h2>
         <input type="hidden" name="site_id" value={site.id} />
-        <label>
-          Language
-          <select
-            key={site.agent?.default}
-            name="language_code"
-            defaultValue={site.agent?.default}
-          >
-            {choices.map((l) => (
-              <option key={l} value={l}>
-                {language(l)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Dropdown
+          key={site.agent?.default}
+          label="Language"
+          name="language_code"
+          defaultValue={site.agent?.default}
+          options={choices.map((value) => ({ value, label: language(value) }))}
+        />
         <label>
           Question
           <input name="text_query" required maxLength={1000} />

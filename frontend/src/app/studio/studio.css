@@ -66,7 +66,7 @@
   box-shadow: var(--svw-card-depth);
   grid-template-columns: minmax(0, 1fr);
 }
-.studio :is(button, input, select, textarea, code) {
+.studio :is(button, input, textarea, code):not(:where(.svw-dropdown *)) {
   font: inherit;
   font-size: 14px;
   min-width: 0;
@@ -77,7 +77,7 @@
   border-radius: 11px;
   padding: 11px 13px;
 }
-.studio :is(input, select, textarea, audio, progress) {
+.studio :is(input, textarea, audio, progress):not(:where(.svw-dropdown *)) {
   width: 100%;
   box-sizing: border-box;
   accent-color: var(--svw-accent);
@@ -105,7 +105,7 @@
   height: 17px;
   margin: 0;
 }
-.studio button {
+.studio button:not(:where(.svw-dropdown *)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -124,10 +124,10 @@
   opacity: 0.6;
   cursor: default;
 }
-.studio button:hover:not(:disabled) {
+.studio button:hover:not(:disabled, .svw-dropdown *) {
   border-color: var(--svw-accent);
 }
-.studio aside button {
+.studio aside > button {
   width: 100%;
 }
 .studio nav button {

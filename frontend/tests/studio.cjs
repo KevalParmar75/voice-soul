@@ -37,10 +37,22 @@ assert(api && token);
     });
     const click = (name) =>
       page.getByRole("button", { name, exact: true }).last().click();
-    await page.getByLabel("Active assistant").selectOption("");
+    const openMenu = (label) =>
+      page
+        .locator(".svw-dropdown")
+        .filter({
+          has: page.getByText(label, { exact: true }),
+        })
+        .locator(".svw-dropdown-control")
+        .click();
+    const select = async (label, name) => {
+      await openMenu(label);
+      await page.getByRole("option", { name, exact: true }).click();
+    };
+    await select("Active assistant", "New assistant");
     await page.getByLabel("Assistant name").fill("North");
     await click("Create assistant");
-    await page.getByLabel("Source type").selectOption("faq");
+    await select("Source type", "FAQ");
     await page.getByLabel("Question", { exact: true }).fill("Refund policy");
     await page
       .getByLabel("Answer", { exact: true })
@@ -48,6 +60,11 @@ assert(api && token);
     await click("Add source");
     await page.getByText("Index updated").waitFor();
     await click("Voice identity");
+    await openMenu("Voice and language");
+    await page.getByPlaceholder("Search voices or languages").fill("Simran");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await page.getByText("English · Simran", { exact: true }).first().waitFor();
     if (process.env.TEST_CLONE_UI === "1") {
       await click("Create a custom voice");
       await page.locator(".customVoices blockquote").waitFor();
@@ -91,7 +108,7 @@ assert(api && token);
     await click("Widget");
     const frame = page.frameLocator("iframe[title='Live widget preview']");
     await frame.getByText("Welcome to North").waitFor();
-    await page.getByRole("combobox", { name: "Theme" }).selectOption("dark");
+    await select("Theme", "Dark");
     await frame.locator("#svw-panel").waitFor();
     await click("Save widget");
     await page.getByText("Saved", { exact: true }).waitFor();

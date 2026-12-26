@@ -1,3 +1,4 @@
+import { Dropdown } from "@/components/Dropdown";
 import { useEffect, useRef, useState } from "react";
 import { AudioLines, Trash2 } from "lucide-react";
 
@@ -200,16 +201,15 @@ export function CustomVoices({
               placeholder="My support voice"
             />
           </label>
-          <label>
-            Recording language
-            <select name="language" defaultValue="en-IN">
-              {Object.entries(languages).map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Dropdown
+            label="Recording language"
+            name="language"
+            defaultValue="en-IN"
+            options={Object.entries(languages).map(([value, label]) => ({
+              value,
+              label,
+            }))}
+          />
           <p>
             Start with these exact words in English. Then speak naturally in
             your chosen language for the rest of the clip. This phrase expires

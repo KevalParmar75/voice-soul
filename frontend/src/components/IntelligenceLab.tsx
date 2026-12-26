@@ -6,7 +6,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { CodeBlock } from "@astryxdesign/core/CodeBlock";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Selector } from "@astryxdesign/core/Selector";
+import { Dropdown } from "./Dropdown";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
@@ -495,7 +495,7 @@ export function IntelligenceLab() {
 
         <div className={styles.labPanel}>
           <div className={styles.labControls}>
-            <Selector
+            <Dropdown
               label="Target widget"
               options={selectorOptions}
               value={selectedSiteId}
@@ -503,9 +503,8 @@ export function IntelligenceLab() {
               onChange={(val) => {
                 if (val) setSelectedSiteId(val);
               }}
-              width="100%"
             />
-            <Selector
+            <Dropdown
               label="Requested language"
               options={LANGUAGE_OPTIONS}
               value={requestedLang}
@@ -513,7 +512,6 @@ export function IntelligenceLab() {
               onChange={(val) => {
                 if (val) setRequestedLang(val);
               }}
-              width="100%"
             />
           </div>
 
