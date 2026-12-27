@@ -643,6 +643,7 @@ export function WidgetBuilder() {
               <div className="svw-panel">
                 <div className="svw-panel-head">
                   <h2 className="svw-panel-title">Embed code</h2>
+                  {activeSite && <Link className="svw-text-link" href={`/studio?assistant=${activeSite.id}`}>Continue in Studio</Link>}
                 </div>
                 {activeSite ? (
                   <VStack gap={3}>

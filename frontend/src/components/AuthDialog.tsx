@@ -2,15 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import { Banner } from "@astryxdesign/core/Banner";
-import { Button } from "@astryxdesign/core/Button";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from "@astryxdesign/core/SegmentedControl";
-import { VStack } from "@astryxdesign/core/Stack";
-import { Text } from "@astryxdesign/core/Text";
-import { TextInput } from "@astryxdesign/core/TextInput";
+import { Dialog } from "@astryxdesign/core/Dialog";
+import { Eye, EyeOff, LockKeyhole, Mail, UserRound, X } from "lucide-react";
+import { VoiceSoulLogo } from "./VoiceSoulLogo";
+import "./auth.css";
 import { useApp } from "./AppProvider";
 
 export function AuthDialog() {
@@ -23,7 +18,11 @@ export function AuthDialog() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  const [visible, setVisible] = useState(false);
+  const signingIn = mode === "login";
+
   useEffect(() => {
+    setVisible(false);
     setMode(authDialogTab);
     setError("");
   }, [authDialogTab, isAuthDialogOpen]);
@@ -54,81 +53,113 @@ export function AuthDialog() {
       }}
       width={440}
       purpose="form"
-      padding={5}
+      padding={0}
+      className="svw-auth"
+      aria-labelledby="auth-title"
     >
-      <VStack gap={4}>
-        <DialogHeader
-          title={mode === "login" ? "Sign in to your workspace" : "Create a private workspace"}
-          subtitle="Your websites and voice widgets stay strictly private to your account."
-          onOpenChange={(open) => {
-            if (!open) closeAuthDialog();
-          }}
-        />
-
-        <SegmentedControl
-          label="Authentication mode"
-          value={mode}
-          onChange={(val) => {
-            setMode(val === "register" ? "register" : "login");
-            setError("");
-          }}
-          layout="fill"
+      <div className="auth-body">
+        <header>
+          <span aria-label="Voice Soul" role="img">
+            <VoiceSoulLogo prefix="auth-" />
+          </span>
+          <button type="button" aria-label="Close" onClick={closeAuthDialog}>
+            <X size={18} />
+          </button>
+        </header>
+        <h2 id="auth-title">
+          {signingIn ? "Welcome back" : "Create your workspace"}
+        </h2>
+        <p>
+          {signingIn
+            ? "Sign in to manage your voice assistants."
+            : "Set up your account to build a voice assistant."}
+        </p>
+        <div
+          className="auth-switch"
+          role="group"
+          aria-label="Authentication mode"
         >
-          <SegmentedControlItem value="login" label="Sign In" />
-          <SegmentedControlItem value="register" label="Create Account" />
-        </SegmentedControl>
-
+          {(["login", "register"] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              aria-pressed={mode === tab}
+              disabled={submitting}
+              onClick={() => {
+                setMode(tab);
+                setVisible(false);
+                setError("");
+              }}
+            >
+              {tab === "login" ? "Sign in" : "Create account"}
+            </button>
+          ))}
+        </div>
         <form onSubmit={handleSubmit}>
-          <VStack gap={3}>
-            {mode === "register" && (
-              <TextInput
-                label="Full Name"
-                value={name}
-                onChange={setName}
-                placeholder="Keval Parmar"
-                autoComplete="name"
-                width="100%"
+          {!signingIn && (
+            <label>
+              Full name <small>(optional)</small>
+              <span className="auth-field">
+                <UserRound size={17} />
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Your name"
+                  autoComplete="name"
+                />
+              </span>
+            </label>
+          )}
+          <label>
+            Email
+            <span className="auth-field">
+              <Mail size={17} />
+              <input
+                required
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                autoComplete="email"
               />
-            )}
-
-            <TextInput
-              type="email"
-              label="Email"
-              value={email}
-              onChange={setEmail}
-              placeholder="you@domain.com"
-              autoComplete="email"
-              isRequired
-              width="100%"
-            />
-
-            <TextInput
-              type="password"
-              label="Password"
-              value={password}
-              onChange={setPassword}
-              placeholder={mode === "register" ? "At least 6 characters" : "Enter password"}
-              autoComplete={mode === "login" ? "current-password" : "new-password"}
-              isRequired
-              width="100%"
-            />
-
-            {error && <Banner status="error" title={error} />}
-
-            <Button
-              type="submit"
-              className="svw-control" variant="primary"
-              width="100%"
-              isLoading={submitting}
-              label={mode === "login" ? "Sign In" : "Create Account"}
-            />
-
-            <Text type="supporting" color="secondary" justify="center">
-              Your widgets stay private to your account.
-            </Text>
-          </VStack>
+            </span>
+          </label>
+          <div>
+            <label htmlFor="auth-password">Password</label>
+            <span className="auth-field">
+              <LockKeyhole size={17} />
+              <input
+                required
+                id="auth-password"
+                type={visible ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={
+                  signingIn ? "Enter your password" : "At least 6 characters"
+                }
+                autoComplete={signingIn ? "current-password" : "new-password"}
+              />
+              <button
+                type="button"
+                aria-label={visible ? "Hide password" : "Show password"}
+                onClick={() => setVisible(!visible)}
+              >
+                {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </span>
+          </div>
+          {error && <Banner status="error" title={error} />}
+          <button className="auth-submit" type="submit" disabled={submitting}>
+            {submitting
+              ? signingIn
+                ? "Signing in…"
+                : "Creating account…"
+              : signingIn
+                ? "Sign in"
+                : "Create account"}
+          </button>
         </form>
-      </VStack>
+      </div>
     </Dialog>
   );
 }

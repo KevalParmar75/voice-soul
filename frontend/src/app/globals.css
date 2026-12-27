@@ -281,7 +281,7 @@ pre {
   background: linear-gradient(var(--aurora-edge), transparent);
 }
 @media (max-width: 840px) {
-  :root { --svw-nav-height: 96px; }
+  :root { --svw-nav-height: 64px; }
   .svw-hero::before { inset: -10% -24% 57%; }
   .svw-hero::after { bottom: 93%; }
 }
@@ -353,9 +353,28 @@ pre {
 .svw-mic-btn--listening { background: var(--svw-text); color: var(--svw-bg); }
 .svw-mic-btn:disabled { cursor: wait; }
 @media (max-width: 840px) {
-  .svw-nav .svw-container { flex-wrap: wrap; gap: 0 16px; padding-top: 6px; }
-  .svw-brand { margin-right: auto; }
-  .svw-nav nav { order: 1; width: 100%; justify-content: space-between; }
+  .svw-nav .svw-container { min-height: var(--svw-nav-height); gap: 8px; }
+  .svw-brand { margin-right: auto; min-width: 0; }
+  .svw-brand svg { max-width: 100%; }
+  .svw-nav button { flex: none; }
+  .svw-nav nav {
+    display: none;
+    position: absolute;
+    inset: calc(100% + 8px) 14px auto auto;
+    width: min(290px, 100% - 28px);
+    max-height: calc(100dvh - var(--svw-nav-height) - 24px);
+    overflow-y: auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+    padding: 10px;
+    border: 1px solid var(--svw-border);
+    border-radius: 22px;
+    background: var(--svw-surface);
+    box-shadow: var(--svw-lift), 0 16px 40px rgb(var(--svw-shadow-ink) / 14%);
+  }
+  .svw-nav .svw-menu-toggle[aria-expanded="true"] + nav { display: flex; }
+  .svw-nav nav a { padding-inline: 12px; min-height: 44px; }
   .svw-hero-inner { grid-template-columns: 1fr; text-align: center; gap: 24px; }
   .svw-hero-title { font-size: clamp(40px, 9vw, 60px); max-width: 13ch; margin: auto; }
   .svw-hero-sub { margin: 18px auto 24px; }
@@ -1348,7 +1367,8 @@ a.svw-primary-link:hover {
   min-height: 36px;
   padding: 8px 15px;
 }
-.svw-nav button:first-of-type { width: 36px; padding: 0; }
+.svw-nav :is(.svw-theme-toggle, .svw-menu-toggle) { width: 36px; padding: 0; }
+.svw-nav .svw-menu-toggle { display: none; }
 .svw-nav nav a[aria-current] { margin-inline: -12px; padding-inline: 12px; }
 
 .svw-primary-link, .svw-lang-tile.is-selected, .svw-lang-chip.is-selected,
@@ -1377,7 +1397,7 @@ a.svw-primary-link:hover {
 }
 @media (max-width: 840px) {
   .svw-nav nav a[aria-current] { margin-inline: 0; }
-  .svw-nav .svw-container { column-gap: 10px; }
+  .svw-nav .svw-menu-toggle { display: grid; order: 1; }
 }
 
 .svw-preview-fab.is-left {

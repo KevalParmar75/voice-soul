@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { LANGUAGES } from "@/components/LanguagesSection";
+import { useEffect, useState, useRef, type FormEvent } from "react";
 import {
   BookOpen,
   AudioLines,
@@ -8,6 +9,8 @@ import {
   PanelsTopLeft,
   ChartColumn,
   Plus,
+  LayoutDashboard,
+  PanelLeft,
   Play,
   Trash2,
   RotateCw,
@@ -16,6 +19,7 @@ import { AppFrame } from "@/components/AppFrame";
 import { API_URL, useApp } from "@/components/AppProvider";
 import { Dropdown, voiceChoice } from "@/components/Dropdown";
 import "./studio.css";
+import { StudioHero } from "./StudioHero";
 import { CustomVoices, type CustomCatalog } from "./CustomVoices";
 
 type Source = {
@@ -64,7 +68,7 @@ const defaults = {
   autoplay: true,
   permission: "Allow microphone access to speak, or type a question.",
 };
-type Site = {
+export type Site = {
   id: string;
   name: string;
   languages: string[];
@@ -154,6 +158,10 @@ function Select({
 
 export default function Page() {
   const { user, isLoading, openAuthDialog } = useApp();
+  function start(intent: string) {
+    sessionStorage.setItem("studio-intent", intent);
+    openAuthDialog("register");
+  }
   return (
     <AppFrame>
       <main className="svw-container studio">
@@ -162,11 +170,12 @@ export default function Page() {
         ) : user ? (
           <Workspace key={user.id} />
         ) : (
-          <section>
-            <h1>Assistant studio</h1>
-            <p>Sign in to manage your assistants.</p>
-            <button onClick={() => openAuthDialog()}>Sign in</button>
-          </section>
+          <div className="studioGuest">
+            <StudioHero
+              create={() => start("create")}
+              clone={() => start("clone")}
+            />
+          </div>
         )}
       </main>
     </AppFrame>
@@ -177,7 +186,9 @@ function Workspace() {
   const { authFetch } = useApp();
   const [data, setData] = useState<Dashboard>();
   const [id, choose] = useState("");
-  const [tab, go] = useState(0);
+  const [tab, go] = useState(-1);
+  const [collapsed, collapse] = useState(false);
+  const [cloneMode, setCloneMode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, tell] = useState("");
   const [progress, report] = useState<number>();
@@ -197,7 +208,21 @@ function Workspace() {
       .then((d) => {
         if (active) {
           setData(d);
-          choose(d.assistants[0]?.id || "");
+          const params = new URLSearchParams(location.search);
+          const requested = d.assistants.find(
+            (a) => a.id === params.get("assistant"),
+          );
+          const intent = sessionStorage.getItem("studio-intent");
+          sessionStorage.removeItem("studio-intent");
+          choose(
+            intent === "create"
+              ? ""
+              : requested?.id || d.assistants[0]?.id || "",
+          );
+          if (intent === "clone") {
+            setCloneMode(true);
+            go(d.assistants.length ? 1 : 0);
+          } else if (intent === "create" || requested) go(0);
         }
       })
       .catch((e) => tell(e.message));
@@ -249,7 +274,7 @@ function Workspace() {
       setData(updated);
       if (url === root) {
         choose(payload.id);
-        go(0);
+        go(cloneMode ? 1 : 0);
       }
       tell(message);
       return payload;
@@ -265,7 +290,9 @@ function Workspace() {
       setBusy(false);
     }
   }
-  function switchTab(i: number) {
+  function switchTab(i: number, cloning = false) {
+    setCloneMode(cloning);
+    window.scrollTo(0, 0);
     go(i);
     tell("");
     show(undefined);
@@ -287,23 +314,38 @@ function Workspace() {
   if (!data) return <p role="status">{notice || "Loading assistants…"}</p>;
   return (
     <>
-      <aside>
-        <small>WORKSPACE</small>
-        <Dropdown
-          label="Active assistant"
-          isLabelHidden
-          isDisabled={busy}
-          value={id}
-          onChange={(next) => {
-            choose(next);
-            switchTab(0);
-          }}
-          options={[
-            { value: "", label: "New assistant" },
-            ...data.assistants.map((s) => ({ value: s.id, label: s.name })),
-          ]}
-        />
+      <aside
+        className={collapsed ? "rail" : ""}
+        hidden={!data.assistants.length && tab === -1}
+      >
+        <div className="railHead">
+          <small>WORKSPACE</small>
+          <button
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={() => collapse(!collapsed)}
+          >
+            <PanelLeft size={17} />
+          </button>
+        </div>
+        {data.assistants.length > 0 && (
+          <Dropdown
+            label="Active assistant"
+            isLabelHidden
+            isDisabled={busy}
+            value={id}
+            onChange={(next) => {
+              choose(next);
+              switchTab(next && tab === -1 ? -1 : 0);
+            }}
+            options={[
+              { value: "", label: "New assistant" },
+              ...data.assistants.map((s) => ({ value: s.id, label: s.name })),
+            ]}
+          />
+        )}
         <button
+          aria-label="Create assistant"
+          title="Create assistant"
           disabled={busy}
           onClick={() => {
             choose("");
@@ -313,324 +355,483 @@ function Workspace() {
           <Plus size={16} />
           Create assistant
         </button>
-        {site && (
-          <nav aria-label="Assistant studios">
-            {tabs.map((title, i) => {
-              const Icon = icons[i];
-              return (
-                <button
-                  key={title}
-                  disabled={busy}
-                  aria-current={tab === i ? "page" : undefined}
-                  onClick={() => switchTab(i)}
-                >
-                  <Icon size={17} />
-                  {title}
-                </button>
-              );
-            })}
-          </nav>
-        )}
-      </aside>
-      <article key={id}>
-        <header>
-          <small>{site?.name || "VOICE SOUL"}</small>
-          <h1>
-            {site
-              ? tabs[tab] + (tab === 4 ? " & limits" : " Studio")
-              : "Create an assistant"}
-          </h1>
-          <p>
-            {site
-              ? tips[tab]
-              : "Start with a name. You can add knowledge and choose a voice next."}
-          </p>
-        </header>
-        <div className="feedback" role="status">
-          {busy
-            ? progress != null
-              ? "Crawling page " + progress + "…"
-              : "Working…"
-            : notice}
-        </div>
-        <fieldset disabled={busy}>
-          {!site ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                send(
-                  root,
-                  Object.fromEntries(new FormData(e.currentTarget)),
-                  "POST",
-                  "Assistant created",
-                );
-              }}
-            >
-              <label>
-                Assistant name
-                <input
-                  name="name"
-                  required
-                  maxLength={80}
-                  placeholder="North support"
-                />
-              </label>
-              <button className="primary">Create assistant</button>
-            </form>
-          ) : (
+        <nav aria-label="Assistant studios">
+          <button
+            disabled={busy}
+            aria-current={tab === -1 ? "page" : undefined}
+            onClick={() => switchTab(-1)}
+            title="Overview"
+          >
+            <LayoutDashboard size={17} />
+            Overview
+          </button>
+          {site && (
             <>
-              {tab === 0 && (
-                <>
-                  <form onSubmit={add}>
-                    <Select
-                      label="Source type"
-                      value={kind}
-                      onChange={pick}
-                      options={[
-                        "website",
-                        "document",
-                        "faq",
-                        "manual",
-                        "business",
-                        "product",
-                        "policy",
-                      ]}
-                    />
-                    {kind === "document" ? (
-                      <label>
-                        PDF, DOCX, TXT, Markdown or CSV · 5 MB
-                        <input
-                          type="file"
-                          name="file"
-                          accept=".pdf,.docx,.txt,.md,.markdown,.csv"
-                          required
-                        />
-                      </label>
-                    ) : (
-                      <>
-                        <label>
-                          {kind === "faq" ? "Question" : "Source name"}
-                          <input name="name" required maxLength={180} />
-                        </label>
-                        {kind === "website" ? (
-                          <>
-                            <label>
-                              Public URL
-                              <input
-                                type="url"
-                                name="url"
-                                placeholder="https://example.com"
-                                required
-                              />
-                            </label>
-                            <div className="pair">
-                              <label>
-                                Link depth
-                                <input
-                                  type="number"
-                                  name="depth"
-                                  min="0"
-                                  max="4"
-                                  defaultValue="1"
-                                  required
-                                />
-                              </label>
-                              <label>
-                                Page limit
-                                <input
-                                  type="number"
-                                  name="limit"
-                                  min="1"
-                                  max="25"
-                                  defaultValue="8"
-                                  required
-                                />
-                              </label>
-                            </div>
-                          </>
-                        ) : (
-                          <label>
-                            {kind === "faq" ? "Answer" : "Knowledge"}
-                            <textarea name="text" required maxLength={12000} />
-                          </label>
-                        )}
-                      </>
-                    )}
-                    <button className="primary">Add source</button>
-                  </form>
-                  <h2>Sources · {site.sources.length}</h2>
-                  {!site.sources.length && (
-                    <p>
-                      Add your first source to ground answers in your content.
-                    </p>
-                  )}
-                  {site.sources.map((s) => {
-                    const change = (action: string, url = "") =>
-                      send(
-                        path + "/sources/" + s.id,
-                        { action, url },
-                        "POST",
-                        "Index updated",
-                      );
-                    return (
-                      <section key={s.id}>
-                        <strong>{s.name}</strong>
-                        <p>
-                          {s.kind} ·{" "}
-                          {s.error
-                            ? "Failed"
-                            : s.enabled
-                              ? "Enabled"
-                              : "Disabled"}{" "}
-                          · {s.count} chunks ·{" "}
-                          {s.indexed
-                            ? new Date(s.indexed).toLocaleString()
-                            : s.error
-                              ? "No index"
-                              : "Imported"}
-                        </p>
-                        {s.error && <p role="alert">{s.error}</p>}
-                        <div className="row">
-                          <button onClick={() => change("toggle")}>
-                            {s.enabled ? "Disable" : "Enable"}
-                          </button>
-                          <button onClick={() => change("reindex")}>
-                            <RotateCw size={14} />
-                            Re-index
-                          </button>
-                          <button
-                            onClick={() =>
-                              confirm(
-                                "Permanently delete " +
-                                  s.name +
-                                  " and its index?",
-                              ) && change("delete")
-                            }
-                          >
-                            <Trash2 size={14} />
-                            Delete
-                          </button>
-                        </div>
-                        {s.report && (
-                          <details>
-                            <summary>Page report · {s.report.length}</summary>
-                            {s.report.map((r) => (
-                              <div key={r.url}>
-                                <p>
-                                  {r.status} · {r.url}
-                                </p>
-                                {(r.status === "indexed" ||
-                                  r.status === "excluded") && (
-                                  <button
-                                    onClick={() => change("exclude", r.url)}
-                                  >
-                                    {s.excluded.includes(r.url)
-                                      ? "Restore"
-                                      : "Exclude"}
-                                  </button>
-                                )}
-                              </div>
-                            ))}
-                          </details>
-                        )}
-                      </section>
-                    );
-                  })}
-                </>
-              )}
-              {tab === 1 && (
-                <Voice
-                  site={site}
-                  data={data}
-                  send={send}
-                  save={(p) => send(path + "/profile", p, "PUT")}
-                  preview={(p) =>
-                    send(path + "/preview", p, "POST", "Preview ready")
-                  }
-                />
-              )}
-              {tab === 2 && (
-                <AgentEditor
-                  site={site}
-                  langs={[...new Set(Object.values(data.voices))]}
-                  save={(a) => send(path + "/agent", a, "PUT")}
-                  test={(f) => send("/api/voice-ask", f, "POST", "")}
-                />
-              )}
-              {tab === 3 && (
-                <Widget
-                  site={site}
-                  save={(w) => send(path + "/widget", w, "PUT")}
-                />
-              )}
-              {tab === 4 && (
-                <>
-                  <section>
-                    {Object.entries(data.usage.limits).map(([k, v]) => (
-                      <label key={k}>
-                        {k} · {data.usage[k] || 0} / {v}
-                        <progress max={v} value={data.usage[k] || 0} />
-                      </label>
-                    ))}
-                  </section>
-                  <section>
-                    <h2>Provider activity</h2>
-                    {[
-                      "stt",
-                      "translations",
-                      "prism",
-                      "llm",
-                      "tokens",
-                      "tts",
-                      "tts_characters",
-                    ].map((k) => (
-                      <p key={k}>
-                        {k.replace("_", " ")} · {data.usage[k] || 0}
-                      </p>
-                    ))}
-                  </section>
-                  <section>
-                    <h2>Assistant history</h2>
-                    {site.audit
-                      ?.slice()
-                      .reverse()
-                      .map((a) => (
-                        <p key={a.at}>
-                          {a.action} · {new Date(a.at).toLocaleString()}
-                        </p>
-                      )) || "No changes yet."}
-                  </section>
-                </>
-              )}
-              {result && (
-                <section aria-live="polite">
-                  {result.mode === "demo" && (
-                    <small>Offline demo · provider unavailable</small>
-                  )}
-                  <strong>{result.answer}</strong>
-                  {result.audio_base64 && (
-                    <audio
-                      controls
-                      src={"data:audio/wav;base64," + result.audio_base64}
-                    />
-                  )}
-                  {result.tts_error && <p>{result.tts_error}</p>}
-                  {result.citations?.map((c, i) => (
-                    <p key={i}>
-                      {c.title} · {c.url}
-                    </p>
-                  ))}
-                </section>
-              )}
+              {tabs.map((title, i) => {
+                const Icon = icons[i];
+                return (
+                  <button
+                    key={title}
+                    title={title}
+                    disabled={busy}
+                    aria-current={tab === i ? "page" : undefined}
+                    onClick={() => switchTab(i)}
+                  >
+                    <Icon size={17} />
+                    {title}
+                  </button>
+                );
+              })}
             </>
           )}
-        </fieldset>
+        </nav>
+        <div className="railLinks">
+          <a href="/builder">Quick Builder</a>
+          <a href="/docs">Documentation</a>
+        </div>
+      </aside>
+      <article key={id} data-panel={tab}>
+        {tab === -1 ? (
+          <>
+            <StudioHero
+              site={site}
+              voice={
+                data.custom?.[site?.voice || ""]?.name ||
+                site?.voice
+                  ?.split("_")[0]
+                  ?.replace(/^./, (c) => c.toUpperCase()) ||
+                "Default voice"
+              }
+              create={() => {
+                choose("");
+                switchTab(0);
+              }}
+              clone={() => switchTab(site ? 1 : 0, true)}
+              preview={
+                site &&
+                data.available &&
+                (site.profile || data.voices[site.voice])
+                  ? async () => {
+                      const response = await authFetch(path + "/preview", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          ...(site.profile || {
+                            name: "Preview",
+                            speaker: site.voice,
+                          }),
+                          sample:
+                            LANGUAGES.find(
+                              (l) =>
+                                l.code ===
+                                (data.voices[site.voice] ||
+                                  site.agent?.default ||
+                                  site.languages[0]),
+                            )?.greeting || "Hello, how can I help you today?",
+                        }),
+                      });
+                      if (!response.ok) throw Error();
+                      const audio = (await response.json()).audio_base64;
+                      read()
+                        .then(setData)
+                        .catch(() => {});
+                      return audio;
+                    }
+                  : undefined
+              }
+            />
+            {site ? (
+              <>
+                <div className="studioStats">
+                  <section>
+                    <small>Assistants</small>
+                    <strong>{data.assistants.length}</strong>
+                  </section>
+                  <section>
+                    <small>Enabled sources</small>
+                    <strong>
+                      {data.assistants.reduce(
+                        (n, a) =>
+                          n +
+                          a.sources.filter((s) => s.enabled && !s.error).length,
+                        0,
+                      )}
+                    </strong>
+                  </section>
+                  <section>
+                    <small>Questions today</small>
+                    <strong>
+                      {data.usage.turns || 0}{" "}
+                      <span>/ {data.usage.limits.turns}</span>
+                    </strong>
+                    <progress
+                      value={data.usage.turns || 0}
+                      max={data.usage.limits.turns}
+                    />
+                  </section>
+                </div>
+                <h2>Your assistants</h2>
+                <div className="assistantGrid">
+                  {data.assistants.map((a) => (
+                    <button
+                      key={a.id}
+                      onClick={() => {
+                        choose(a.id);
+                        switchTab(0);
+                      }}
+                    >
+                      <span className="miniOrb" aria-hidden="true" />
+                      <span>
+                        <strong>{a.name}</strong>
+                        <span>
+                          {a.languages.length}{" "}
+                          {a.languages.length === 1 ? "language" : "languages"}{" "}
+                          · {a.sources.length}{" "}
+                          {a.sources.length === 1 ? "source" : "sources"}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="studioSteps">
+                {tabs.slice(0, 4).map((title, i) => {
+                  const Icon = icons[i];
+                  return (
+                    <section key={title}>
+                      <Icon size={21} />
+                      <strong>{title}</strong>
+                      <p>{tips[i]}</p>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <header>
+              <small>{site?.name || "VOICE SOUL"}</small>
+              <h1>
+                {site
+                  ? tabs[tab] + (tab === 4 ? " & limits" : " Studio")
+                  : "Create an assistant"}
+              </h1>
+              <p>
+                {site
+                  ? tips[tab]
+                  : cloneMode
+                    ? "Name your assistant first. Next, you’ll record your voice."
+                    : "Start with a name. You can add knowledge and choose a voice next."}
+              </p>
+            </header>
+            <div className="feedback" role="status">
+              {busy
+                ? progress != null
+                  ? "Crawling page " + progress + "…"
+                  : "Working…"
+                : notice}
+            </div>
+            <fieldset disabled={busy}>
+              {!site ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    send(
+                      root,
+                      Object.fromEntries(new FormData(e.currentTarget)),
+                      "POST",
+                      "Assistant created",
+                    );
+                  }}
+                >
+                  <label>
+                    Assistant name
+                    <input
+                      name="name"
+                      required
+                      maxLength={80}
+                      placeholder="North support"
+                    />
+                  </label>
+                  <button className="primary">Create assistant</button>
+                </form>
+              ) : (
+                <>
+                  {tab === 0 && (
+                    <>
+                      <form onSubmit={add}>
+                        <Select
+                          label="Source type"
+                          value={kind}
+                          onChange={pick}
+                          options={[
+                            "website",
+                            "document",
+                            "faq",
+                            "manual",
+                            "business",
+                            "product",
+                            "policy",
+                          ]}
+                        />
+                        {kind === "document" ? (
+                          <label>
+                            PDF, DOCX, TXT, Markdown or CSV · 5 MB
+                            <input
+                              type="file"
+                              name="file"
+                              accept=".pdf,.docx,.txt,.md,.markdown,.csv"
+                              required
+                            />
+                          </label>
+                        ) : (
+                          <>
+                            <label>
+                              {kind === "faq" ? "Question" : "Source name"}
+                              <input name="name" required maxLength={180} />
+                            </label>
+                            {kind === "website" ? (
+                              <>
+                                <label>
+                                  Public URL
+                                  <input
+                                    type="url"
+                                    name="url"
+                                    placeholder="https://example.com"
+                                    required
+                                  />
+                                </label>
+                                <div className="pair">
+                                  <label>
+                                    Link depth
+                                    <input
+                                      type="number"
+                                      name="depth"
+                                      min="0"
+                                      max="4"
+                                      defaultValue="1"
+                                      required
+                                    />
+                                  </label>
+                                  <label>
+                                    Page limit
+                                    <input
+                                      type="number"
+                                      name="limit"
+                                      min="1"
+                                      max="25"
+                                      defaultValue="8"
+                                      required
+                                    />
+                                  </label>
+                                </div>
+                              </>
+                            ) : (
+                              <label>
+                                {kind === "faq" ? "Answer" : "Knowledge"}
+                                <textarea
+                                  name="text"
+                                  required
+                                  maxLength={12000}
+                                />
+                              </label>
+                            )}
+                          </>
+                        )}
+                        <button className="primary">Add source</button>
+                      </form>
+                      <h2>Sources · {site.sources.length}</h2>
+                      {!site.sources.length && (
+                        <p>
+                          Add your first source to ground answers in your
+                          content.
+                        </p>
+                      )}
+                      {site.sources.map((s) => {
+                        const change = (action: string, url = "") =>
+                          send(
+                            path + "/sources/" + s.id,
+                            { action, url },
+                            "POST",
+                            "Index updated",
+                          );
+                        return (
+                          <section key={s.id}>
+                            <strong className="sourceName">
+                              <BookOpen size={17} />
+                              {s.name}
+                            </strong>
+                            <p>
+                              {s.kind} ·{" "}
+                              {s.error
+                                ? "Failed"
+                                : s.enabled
+                                  ? "Enabled"
+                                  : "Disabled"}{" "}
+                              · {s.count} chunks ·{" "}
+                              {s.indexed
+                                ? new Date(s.indexed).toLocaleString()
+                                : s.error
+                                  ? "No index"
+                                  : "Imported"}
+                            </p>
+                            {s.error && <p role="alert">{s.error}</p>}
+                            <div className="row">
+                              <button onClick={() => change("toggle")}>
+                                {s.enabled ? "Disable" : "Enable"}
+                              </button>
+                              <button onClick={() => change("reindex")}>
+                                <RotateCw size={14} />
+                                Re-index
+                              </button>
+                              <button
+                                onClick={() =>
+                                  confirm(
+                                    "Permanently delete " +
+                                      s.name +
+                                      " and its index?",
+                                  ) && change("delete")
+                                }
+                              >
+                                <Trash2 size={14} />
+                                Delete
+                              </button>
+                            </div>
+                            {s.report && (
+                              <details>
+                                <summary>
+                                  Page report · {s.report.length}
+                                </summary>
+                                {s.report.map((r) => (
+                                  <div key={r.url}>
+                                    <p>
+                                      {r.status} · {r.url}
+                                    </p>
+                                    {(r.status === "indexed" ||
+                                      r.status === "excluded") && (
+                                      <button
+                                        onClick={() => change("exclude", r.url)}
+                                      >
+                                        {s.excluded.includes(r.url)
+                                          ? "Restore"
+                                          : "Exclude"}
+                                      </button>
+                                    )}
+                                  </div>
+                                ))}
+                              </details>
+                            )}
+                          </section>
+                        );
+                      })}
+                    </>
+                  )}
+                  {tab === 1 && (
+                    <Voice
+                      cloneMode={cloneMode}
+                      site={site}
+                      data={data}
+                      send={send}
+                      save={(p) => send(path + "/profile", p, "PUT")}
+                      preview={(p) =>
+                        send(path + "/preview", p, "POST", "Preview ready")
+                      }
+                    />
+                  )}
+                  {tab === 2 && (
+                    <AgentEditor
+                      site={site}
+                      langs={[...new Set(Object.values(data.voices))]}
+                      save={(a) => send(path + "/agent", a, "PUT")}
+                      test={(f) => send("/api/voice-ask", f, "POST", "")}
+                    />
+                  )}
+                  {tab === 3 && (
+                    <Widget
+                      site={site}
+                      save={(w) => send(path + "/widget", w, "PUT")}
+                    />
+                  )}
+                  {tab === 4 && (
+                    <>
+                      <section>
+                        {Object.entries(data.usage.limits).map(([k, v]) => (
+                          <label key={k}>
+                            {k} · {data.usage[k] || 0} / {v}
+                            <progress max={v} value={data.usage[k] || 0} />
+                          </label>
+                        ))}
+                      </section>
+                      <section>
+                        <h2>Provider activity</h2>
+                        {[
+                          "stt",
+                          "translations",
+                          "prism",
+                          "llm",
+                          "tokens",
+                          "tts",
+                          "tts_characters",
+                        ].map((k) => (
+                          <p key={k}>
+                            {k.replace("_", " ")} · {data.usage[k] || 0}
+                          </p>
+                        ))}
+                      </section>
+                      <section>
+                        <h2>Assistant history</h2>
+                        {site.audit
+                          ?.slice()
+                          .reverse()
+                          .map((a) => (
+                            <p key={a.at}>
+                              {a.action} · {new Date(a.at).toLocaleString()}
+                            </p>
+                          )) || "No changes yet."}
+                      </section>
+                    </>
+                  )}
+                  {result && (
+                    <section className="studioAnswer" aria-live="polite">
+                      {result.mode === "demo" && (
+                        <small>Offline demo · provider unavailable</small>
+                      )}
+                      <strong>{result.answer}</strong>
+                      {result.audio_base64 && (
+                        <audio
+                          autoPlay={tab === 1}
+                          controls
+                          src={"data:audio/wav;base64," + result.audio_base64}
+                        />
+                      )}
+                      {result.tts_error && <p>{result.tts_error}</p>}
+                      {result.citations?.map((c, i) => (
+                        <p key={i}>
+                          {c.title} · {c.url}
+                        </p>
+                      ))}
+                    </section>
+                  )}
+                </>
+              )}
+            </fieldset>
+          </>
+        )}
       </article>
     </>
   );
 }
 
+function sameSettings<T extends object>(current: T, saved: T) {
+  return (Object.keys(current) as (keyof T)[]).every(
+    (key) => JSON.stringify(current[key]) === JSON.stringify(saved[key]),
+  );
+}
+
 function Voice({
+  cloneMode,
   send,
   site,
   data,
@@ -639,6 +840,7 @@ function Voice({
 }: {
   site: Site;
   data: Dashboard;
+  cloneMode: boolean;
   send: (
     url: string,
     body: object,
@@ -662,16 +864,21 @@ function Voice({
       pace: 1,
     },
   );
-  const [sample, type] = useState("");
+  const [sample, type] = useState<string>();
+  const initial = useRef(p);
   const custom = data.custom || {};
   const isCustom = p.speaker.startsWith("custom-");
   const previewLanguage = isCustom
     ? site.agent?.default || site.languages[0]
     : data.voices[p.speaker];
   const endpoint = root + "/voices";
+  const sampleText =
+    sample ?? LANGUAGES.find((l) => l.code === previewLanguage)?.greeting ?? "";
+  const dirty = !sameSettings(p, site.profile || initial.current);
   return (
     <>
       <form
+        style={cloneMode ? { order: 1 } : undefined}
         onSubmit={(e) => {
           e.preventDefault();
           save(p);
@@ -735,6 +942,31 @@ function Voice({
             ),
           ]}
         />
+        <details className="voiceGallery">
+          <summary>Browse preset voices</summary>
+          <div>
+            {Object.entries(data.voices).map(([speaker, lang]) => {
+              const option = voiceChoice(speaker, language(lang));
+              return (
+                <button
+                  type="button"
+                  key={speaker}
+                  aria-pressed={speaker === p.speaker}
+                  onClick={() => {
+                    set({ ...p, speaker });
+                    type(undefined);
+                  }}
+                >
+                  {option.icon}
+                  <span>
+                    {option.label}
+                    <span>{option.description}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </details>
         <p>
           {isCustom
             ? "This voice speaks all enabled languages. Save the profile to apply it."
@@ -754,16 +986,17 @@ function Voice({
         <label>
           Sample in {language(previewLanguage)}
           <textarea
-            value={sample}
+            value={sampleText}
             maxLength={450}
             onChange={(e) => type(e.target.value)}
           />
         </label>
-        <div className="row">
+        <div className={dirty ? "row saveStrip" : "row"}>
+          {dirty && <span>Unsaved changes</span>}
           <button
             type="button"
-            disabled={!data.available || !sample.trim() || !p.name.trim()}
-            onClick={() => preview({ ...p, sample })}
+            disabled={!data.available || !sampleText.trim() || !p.name.trim()}
+            onClick={() => preview({ ...p, sample: sampleText })}
           >
             <Play size={15} />
             Preview
@@ -836,6 +1069,7 @@ function AgentEditor({
       unknown: "Contact",
     },
   );
+  const initial = useRef(a);
   const field = (key: keyof Agent, label: string, limit: number) => (
     <label>
       {label}
@@ -935,7 +1169,12 @@ function AgentEditor({
           "Fallback message · blank for localized default",
           350,
         )}
-        <button className="primary">Save agent</button>
+        <div className="row editorActions">
+          {!sameSettings(a, site.agent || initial.current) && (
+            <span>Unsaved changes</span>
+          )}
+          <button className="primary">Save agent</button>
+        </div>
       </form>
       <form
         onSubmit={(e) => {
@@ -976,6 +1215,7 @@ function Widget({
       position: site.position || defaults.position,
     },
   );
+  const initial = useRef(w);
   const [copied, copy] = useState("");
   const attrs =
     ' data-site-id="' + site.id + '" data-api-url="' + API_URL + '"';
@@ -1070,7 +1310,12 @@ function Widget({
               onChange={(e) => set({ ...w, permission: e.target.value })}
             />
           </label>
-          <button className="primary">Save widget</button>
+          <div className="row editorActions">
+            {!sameSettings(w, site.widget || initial.current) && (
+              <span>Unsaved changes</span>
+            )}
+            <button className="primary">Save widget</button>
+          </div>
         </form>
         <div>
           <iframe title="Live widget preview" srcDoc={preview} />

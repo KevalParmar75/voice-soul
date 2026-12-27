@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 
-const LANGUAGES = [
+export const LANGUAGES = [
   {
     code: "en-IN",
     native: "English",

@@ -37,3 +37,11 @@ Thumbs.db
 .saptri/
 .agents/
 .taste-skill/
+
+# Product launch film studio & video files
+voice-soul-film/
+*.mp4
+*.webm
+*.mov
+*.mkv
+*.avi
