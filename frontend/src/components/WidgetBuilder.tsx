@@ -14,6 +14,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import {
+  AudioLines,
   Check,
   Eye,
   FileUp,
@@ -119,6 +120,11 @@ export type SiteRecord = {
 };
 
 export function WidgetBuilder() {
+  const { user } = useApp();
+  return <BuilderWorkspace key={user?.id} />;
+}
+
+function BuilderWorkspace() {
   const { user, isLoading, authFetch, openAuthDialog } = useApp();
 
   const [sites, setSites] = useState<SiteRecord[]>([]);
@@ -132,6 +138,7 @@ export function WidgetBuilder() {
   const [greeting, setGreeting] = useState("Hi! Ask me anything about this website.");
   const [langs, setLangs] = useState<string[]>(["en-IN", "hi-IN", "gu-IN"]);
   const [voice, setVoice] = useState<string>("ishita_en_customer");
+  const [customVoices, setCustomVoices] = useState<Record<string, string>>({});
   const [position, setPosition] = useState<string>("bottom-right");
   const [themeColor, setThemeColor] = useState<string>("#3333CC");
 
@@ -166,6 +173,11 @@ export function WidgetBuilder() {
       }
       const data = await res.json();
       const list: SiteRecord[] = data.sites || [];
+      const custom = data.custom_voices ?? {};
+      setCustomVoices(custom);
+      setVoice((current) =>
+        current.startsWith("custom-") && !custom[current] ? VOICE_OPTIONS[0].value : current
+      );
       setSites(list);
       setSelectedId((prev) =>
         prev && list.some((s) => s.id === prev) ? prev : list[0]?.id || null
@@ -582,7 +594,15 @@ export function WidgetBuilder() {
                   <div className="svw-form-pair">
                     <Dropdown
                       label="Voice"
-                      options={VOICE_OPTIONS}
+                      options={[
+                        ...Object.entries(customVoices).map(([value, label]) => ({
+                          value,
+                          label,
+                          description: "Custom voice",
+                          icon: <AudioLines size={17} aria-hidden />,
+                        })),
+                        ...VOICE_OPTIONS,
+                      ]}
                       value={voice}
                       onChange={(val) => {
                         if (val) setVoice(val);

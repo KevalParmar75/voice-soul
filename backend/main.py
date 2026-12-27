@@ -186,7 +186,14 @@ def me(user: Dict = Depends(get_current_user)):
 
 @app.get("/api/sites")
 def list_sites(user: Dict = Depends(get_current_user)):
-    return {"sites": store.list_sites_for_owner(user["id"])}
+    return {
+        "sites": store.list_sites_for_owner(user["id"]),
+        "custom_voices": {
+            key: voice["name"]
+            for key, voice in studio.cloning.catalog(user["id"]).items()
+            if not voice["revoked"]
+        },
+    }
 
 
 @app.get("/api/sites/{site_id}")
@@ -201,6 +208,9 @@ def get_site(site_id: str, user: Dict = Depends(get_current_user)):
 
 @app.post("/api/sites")
 async def create_site(req: CreateSiteRequest, user: Dict = Depends(get_current_user)):
+    custom = req.voice.startswith("custom-")
+    if custom:
+        studio.cloning.resolve(user["id"], req.voice)
     meter.begin(user["id"],"creates")
     meter.begin(user["id"],"indexes")
     slug = re.sub(r"[^a-z0-9]+", "-", req.name.lower()).strip("-") or "site"
@@ -260,6 +270,12 @@ async def create_site(req: CreateSiteRequest, user: Dict = Depends(get_current_u
         "pages": structured.get("pages", []),
         "faqs": structured.get("faqs", []),
     }
+    if custom:
+        # Enrollment may have been revoked while the website was being indexed.
+        with studio.lock:
+            voice = studio.cloning.resolve(user["id"], req.voice)
+            site["profile"] = studio.Profile(name=voice["name"], speaker=req.voice).model_dump()
+            return store.save_site(site)
     return store.save_site(site)
 
 

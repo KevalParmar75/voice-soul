@@ -20,6 +20,8 @@ Voice Soul separates **private widget management** from the **public visitor run
 
 ## 2. Creating a Widget in `/builder`
 
+The **Voice** dropdown lists your active [custom voices](STUDIO.md#custom-voices) above the presets. Select a voice before creating the widget. If you enrolled a voice in another tab, refresh the widget list to load it.
+
 Choose Quick Builder for a first embed. Select **Continue in Studio** to manage multiple sources, voice profiles, agent settings and usage for the same assistant. See the [Studio walkthrough](STUDIO.md#using-studio).
 
 The `/builder` workspace uses a 3-column desktop layout (stacking on mobile):

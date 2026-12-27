@@ -146,6 +146,8 @@ Revokes the Bearer token from the `Authorization` header (idempotent).
 
 **Auth required.** Lists only widgets owned by the authenticated user (excludes `is_public_demo`).
 
+The response includes `sites` and `custom_voices`. The latter maps active workspace voice handles to display names. Pass a handle as `voice` when creating a site. Revoked or unavailable handles return 404.
+
 **Response (`200 OK`):** `{ "sites": [ /* SiteRecord[] */ ] }`
 
 ### `GET /api/sites/{site_id}`

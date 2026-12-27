@@ -265,6 +265,40 @@ class StudioTest(unittest.TestCase):
         ):
             self.assertFalse(updated.get(key), key)
 
+    def test_builder_custom_voices(self):
+        import cloning
+
+        active = dict(name="My voice", language="hi-IN", created="today",
+                      revoked=False, provider="private-reference")
+        cloning.save_registry("alice", {
+            "custom-mine": active,
+            "custom-old": dict(active, revoked=True),
+        })
+        response = self.client.get("/api/sites")
+        self.assertEqual(response.json()["custom_voices"], {"custom-mine": "My voice"})
+        self.assertNotIn("private-reference", response.text)
+        payload = dict(name="Shop", raw_text="Open daily", voice="custom-mine")
+        with patch("sarvam_client.structure_pages", return_value={}):
+            site = self.client.post("/api/sites", json=payload).json()
+        self.assertEqual(site["voice"], "custom-mine")
+        saved = store.get_site(site["id"])["profile"]
+        self.assertEqual(saved["speaker"], "custom-mine")
+        self.assertEqual(saved["pace"], 1)
+        with (
+            patch("sarvam_client.prism_analyze", return_value={"in_scope": False}),
+            patch("cloning.speak", return_value="test-audio") as speak,
+        ):
+            turn = self.client.post(
+                "/api/voice-ask", data={"site_id": site["id"], "text_query": "Hello"}
+            )
+            self.assertEqual(turn.json()["audio_base64"], "test-audio")
+            self.assertEqual(speak.await_args.args[:2], ("alice", "custom-mine"))
+        revoked = self.client.post("/api/sites", json=dict(payload, voice="custom-old"))
+        self.assertEqual(revoked.status_code, 404)
+        self.user["id"] = "bob"
+        self.assertEqual(self.client.get("/api/sites").json()["custom_voices"], {})
+        self.assertEqual(self.client.post("/api/sites", json=payload).status_code, 404)
+
     def test_clone_lifecycle(self):
         import io
         import wave
