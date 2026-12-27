@@ -61,6 +61,7 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 precision highp int;
 uniform vec2 uResolution;
+uniform float uPitch;
 uniform float uTime;
 uniform vec3 uStops[${MAX_STOPS}];
 uniform int uStopCount;
@@ -151,8 +152,18 @@ void main() {
   y = mix(y, 1.0 - y, uFlip);
   float u = frag.x / uResolution.x;
   float X = (frag.x - uResolution.x * 0.5) / uResolution.y;
+  // Bend the aurora across each glass ridge, keeping the pointer in screen space.
+  float pitch = uPitch;
+  float ridge = fract(frag.x / pitch) * 2.0 - 1.0;
+  float normalX = ridge * 0.96;
+  float normalZ = sqrt(1.0 - normalX * normalX);
+  float bend = normalX * (sqrt(1.0 - normalX * normalX / 2.25) - normalZ / 1.5);
+  float screenX = X;
+  float depth = 0.78 + 0.22 * cos(8.0 * u + 3.0 * y);
+  X -= bend * pitch * 2.8 * depth / uResolution.y;
+  y += (bend * 0.066 + (normalZ - 0.8) * 0.032) * depth;
   float t = uTime;
-  float reach = uPointer.z * exp(-pow((X - uPointer.x) / 0.38, 2.0));
+  float reach = uPointer.z * exp(-pow(abs(screenX - uPointer.x) / 0.38, 2.0));
 
   vec3 glow = vec3(0.0);
   float cover = 0.0;
@@ -192,11 +203,27 @@ void main() {
   if (uLightMode > 0.5) {
     vec3 tint = cover > 0.0001 ? glow / cover : vec3(0.0);
     cover *= smootherstep(0.0, 0.25, cover);
-    float alpha = cover * 0.7;
+    // Keep the soft blue transition while letting the orange core reach full color.
+    float alpha = smoothstep(0.0, 0.92, cover);
     outColor = vec4(tint * alpha + dither, clamp(alpha + dither, 0.0, 1.0));
-    return;
+  } else {
+    outColor = vec4(glow + dither, clamp(cover + dither, 0.0, 1.0));
   }
-  outColor = vec4(glow + dither, clamp(cover + dither, 0.0, 1.0));
+
+  // A narrow reflection follows the curved face, away from the seam.
+  float light = 0.5 + 0.5 * cos(10.0 * u - 4.0 * y);
+  float focus = reach * exp(-5.0 * abs(y - uPointer.y));
+  float peak = -0.74 + 0.17 * light + 0.24 * focus;
+  float width = max(0.055, 1.55 / pitch);
+  float glint = exp(-pow(abs(normalX - peak) / width, 2.0));
+  float shine = glint * (0.10 + 0.13 * light + 0.15 * focus)
+              + 0.095 * exp(-8.0 * abs(normalX - peak));
+  float shade = 0.09 * (1.0 - normalZ) + 0.045 * smoothstep(0.1, 0.95, normalX);
+  float weight = (1.0 - smoothstep(0.03, 0.65, y)) * mix(0.58, 1.0, uLightMode);
+  vec3 reflection = mix(vec3(0.76, 0.90, 1.0), vec3(1.0, 0.94, 0.78),
+                        smoothstep(peak - width, peak + width, normalX));
+  outColor = outColor * (1.0 - weight * (shine + shade))
+           + weight * vec4(reflection * shine, shine + shade);
 }`;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -374,6 +401,8 @@ const Aurora = ({
       gl.useProgram(program.program);
       gl.bindVertexArray(vao);
       gl.uniform2f(u.uResolution, canvas.width, canvas.height);
+      const pitch = Math.min(26, Math.max(14, view.width * 0.017));
+      gl.uniform1f(u.uPitch, Math.round(pitch * canvas.width / view.width));
       gl.uniform1f(u.uTime, s.time !== undefined ? s.time * s.speed * 0.1 : state.clock);
       gl.uniform3fv(u.uStops, palette);
       gl.uniform1i(u.uStopCount, s.stops.length);

@@ -452,7 +452,7 @@ export function LandingHero({
       <Aurora
         colorStops={dark
           ? ["#3333CC", "#888DE7", "#EE7944"]
-          : ["#FFB675", "#FF790E", "#EE7944"]}
+          : ["#FF8824", "#F8750B", "#FA7409"]}
         amplitude={1}
         blend={0.5}
         height={0.45}
@@ -461,8 +461,8 @@ export function LandingHero({
         intro={false}
         opacity={dark ? 0.58 : 1}
         lightMode={!dark}
-        dpr={1}
       />
+      <div className="svw-hero-glass" aria-hidden="true" />
       <div className="svw-container svw-hero-inner">
         <div className="svw-intro">
           <h1 className="svw-hero-title">Give your website <span>a voice.</span></h1>

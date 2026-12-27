@@ -2,9 +2,11 @@ import React, { useEffect, useRef } from "react";
 import type { VoiceState } from "./LandingHero";
 
 export function ScriptWaveformCanvas({
+  dark = false,
   voiceStateRef,
   audioLevelRef,
 }: {
+  dark?: boolean;
   voiceStateRef?: React.MutableRefObject<VoiceState>;
   audioLevelRef?: React.MutableRefObject<number>;
 }) {
@@ -17,13 +19,15 @@ export function ScriptWaveformCanvas({
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     const style = getComputedStyle(canvas);
     const gradient = ctx.createLinearGradient(36, 90, 400, 320);
-    gradient.addColorStop(0, style.getPropertyValue("--ink"));
-    gradient.addColorStop(.48, style.getPropertyValue("--iris"));
-    gradient.addColorStop(.69, style.getPropertyValue("--peach"));
-    gradient.addColorStop(1, style.getPropertyValue("--clay"));
+    gradient.addColorStop(0, dark ? "#ffbd68" : style.getPropertyValue("--ink"));
+    gradient.addColorStop(.48, dark ? "#ff8854" : style.getPropertyValue("--iris"));
+    gradient.addColorStop(.69, dark ? "#f47480" : style.getPropertyValue("--peach"));
+    gradient.addColorStop(1, dark ? "#a18aff" : style.getPropertyValue("--clay"));
     ctx.scale(2, 2);
     ctx.strokeStyle = gradient;
-    ctx.lineWidth = 1.15;
+    ctx.lineWidth = dark ? 1 : 1.15;
+    ctx.globalAlpha = dark ? 0.82 : 1;
+    const strands = dark ? 72 : 100;
     let frame = 0;
     let last = 0;
     let phase = 0;
@@ -40,8 +44,8 @@ export function ScriptWaveformCanvas({
       phase += dt * speed;
       const twist = 0.55 + 0.14 * Math.sin(phase * 0.6);
       ctx.clearRect(0, 0, 440, 440);
-      for (let i = 0; i < 100; i++) {
-        const angle = i * Math.PI / 50;
+      for (let i = 0; i < strands; i++) {
+        const angle = i * 2 * Math.PI / strands;
         const wave = Math.sin(angle * 3 + phase);
         const radius = 123 + 20 * wave + volume * 16;
         ctx.beginPath();
@@ -69,7 +73,7 @@ export function ScriptWaveformCanvas({
       cancelAnimationFrame(frame);
       ctx.resetTransform();
     };
-  }, [audioLevelRef, voiceStateRef]);
+  }, [audioLevelRef, voiceStateRef, dark]);
 
   return <canvas ref={canvasRef} width={880} height={880} aria-hidden="true" />;
 }

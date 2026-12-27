@@ -115,7 +115,7 @@ export function AppFrame({
       </AppShell>
 
       {!studio && (
-        <footer className="svw-footer">
+        <footer className={pathname === "/" ? "svw-footer svw-footer-home" : "svw-footer"}>
           <div className="svw-footer-inner">
             <div className="svw-footer-meta">
               <p className="svw-footer-copy">
