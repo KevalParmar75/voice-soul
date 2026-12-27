@@ -1,10 +1,10 @@
 # Voice Soul Studio
 
-## Architecture assessment and rollout
+## Architecture and checks
 
 The existing Next.js 15 App Router and React 19 application uses Astryx, AppFrame and a bearer session in AppProvider. FastAPI uses [PostgreSQL and pgvector](POSTGRES.md) when DATABASE_URL is set. File paths below describe local JSON mode. The owner of a site already has access to multiple assistants. Team membership and distributed workers are outside this deployment. The standalone Shadow DOM script sends audio or typed queries to the public voice endpoint.
 
-Keep the Builder, Lab, demos, site IDs and original script attributes. Extend each site in place. The main risks are stale copies of deleted knowledge, concurrent saves, public misuse of a paid endpoint and untrusted text in provider prompts. Use a single API worker, serialize mutations, check ownership at commit time, rebuild evidence on source changes, limit daily operations and keep private configuration out of public widget responses.
+Quick Builder and Studio share assistant IDs, ownership and content. Existing embeds retain inline settings. Use `data-studio` to load saved public settings. Run one API worker on one Render instance because locks are process-local.
 
 | Phase | Implementation | Check |
 | --- | --- | --- |
@@ -19,14 +19,20 @@ Keep the Builder, Lab, demos, site IDs and original script attributes. Extend ea
 
 ## Using Studio
 
-Open /studio and sign in. Create an assistant or select a Builder site. Each panel saves independently. Save before switching panels. Add content, choose a preset, save the agent and ask a question in Test saved assistant. The response includes audio when synthesis succeeds and citations when matched. Use Widget to preview the actual script, save, then copy the tag before the closing body tag. The preview starts open. Visitor pages use the saved auto-open preference. Refresh open pages to load new display settings. Runtime settings apply to subsequent requests.
+Open [Studio](https://voicesoul.runs-on.dev/studio) and sign in. Choose **Create assistant** or select an existing assistant from **Overview**. In Quick Builder, **Continue in Studio** opens the selected assistant directly. The assistant ID in the URL does not grant access.
+
+1. In **Content**, add sources and review the indexing report.
+2. In **Voice identity**, preview a preset or [enroll your own voice](#custom-voices). Choose **Save profile**.
+3. In **Agent**, set the greeting and languages. Choose **Save agent**, then use **Test saved assistant** to check answers and citations.
+4. In **Widget**, check the preview, save and copy the script before the closing body tag. The preview opens automatically. Visitors see the saved auto-open preference. Reload an existing page to pick up display changes.
+5. Open **Usage** to review workspace activity and daily limits.
 
 ### Storage and access
 
 * One authenticated account is one workspace. The API derives owner_id from the bearer token. Studio never accepts an owner ID. Public demos cannot be edited. A public assistant ID allows visitors to ask questions and see display information. Only add knowledge suitable for public answers. Never put secrets in instructions or sources.
-* backend/data/sites/{id}.json retains existing fields and gains optional sources, profile, agent, widget, revision and audit (last 50 actions with UTC timestamps). Profiles are reusable by copying from another owned assistant. Copies are independent. Deleting the original assistant removes its copy. No SQL migration is required.
+* Supabase stores assistant records in `vs_sites`. Local file mode uses `backend/data/sites/{id}.json`. Profiles copied between assistants are independent.
 * An older site appears as one Original index source. Its existing records are preserved together on first source edit. Re-index rebuilds this snapshot locally. Add a website source to crawl again. Disabling or deleting removes derived pages, FAQs, keyterms, overview and contact data from subsequent retrieval. Existing conversations, in-flight requests and operator backups can still contain earlier information.
-* Studio stores extracted text and metadata in local JSON. It does not retain raw uploaded files or voice samples. Protect the volume with OS permissions and disk encryption. Back up the entire data directory before upgrades. Restore a consistent backup with the API stopped.
+* The backend persists extracted text and metadata. It discards raw uploads and enrollment audio after processing. Protect [database backups and local JSON exports](POSTGRES.md) as private data.
 
 ### Content and retrieval
 
@@ -46,7 +52,7 @@ In Voice Identity Studio, select Create a custom voice. Speak the one-time Engli
 
 The server verifies a fresh ten-minute challenge through Saaras speech recognition before [creating the reference at Sarvam](https://docs.sarvam.ai/api-reference/voice-cloning/create-voice). Each workspace has one active phrase. This check and the speaker declaration provide consent evidence but cannot establish biometric identity, detect splicing or prevent all impersonation. Use independent speaker verification before opening enrollment to untrusted users. Recording requires HTTPS or localhost. STT and [cloned speech](https://docs.sarvam.ai/api-reference/voice-cloning/clone) can incur provider charges.
 
-Voice Soul discards the submitted clip after processing. Sarvam stores the reference. The private backend/data/voices/{owner}.json registry contains provider IDs, display metadata, consent method, timestamps and revocation status. Keep it out of public assets, logs and source control. Only workspace-local handles reach the browser. Voices persist across assistant deletion for reuse. Delete them separately from Your voices. Deletion disables synthesis, resets affected assistants to presets and [removes the provider voice](https://docs.sarvam.ai/api-reference/voice-cloning/delete-voice). Retry any pending deletion. After an ambiguous creation timeout check Sarvam for orphaned references before retrying. Existing exported audio cannot be recalled.
+Voice Soul discards the submitted clip after processing. Sarvam stores the reference. The private voice registry (`vs_records` on Supabase or `backend/data/voices/{owner}.json` locally) contains provider IDs, display metadata, consent method, timestamps and revocation status. Keep it out of public assets, logs and source control. Only workspace-local handles reach the browser. Voices persist across assistant deletion for reuse. Delete them separately from Your voices. Deletion disables synthesis, resets affected assistants to presets and [removes the provider voice](https://docs.sarvam.ai/api-reference/voice-cloning/delete-voice). Retry any pending deletion. After an ambiguous creation timeout check Sarvam for orphaned references before retrying. Existing exported audio cannot be recalled.
 
 ## API
 
@@ -71,8 +77,8 @@ All Studio routes require Authorization Bearer. See /docs on the API host for co
 
 ## Deployment and verification
 
-Install backend/requirements.txt in the backend environment. Set SARVAM_API_KEY on the server only, CORS_ORIGINS to the dashboard and approved embedding origins and NEXT_PUBLIC_API_URL before building Next.js. Run uvicorn main:app --workers 1 from backend with DATABASE_URL set on Render. Run npm ci, npm run build and npm start from frontend. Use HTTPS for microphone access. Allow the script origin and API connection in the customer page CSP. Configure proxy upload limits, crawl timeouts and trusted forwarding headers. CORS alone does not control who can call the public API.
+Follow the [Vercel, Render and Supabase deployment steps](../README.md#production-deployment). Use HTTPS for microphone access. Allow the Vercel script origin and Render API connection in the embedding page’s content security policy. Configure `CORS_ORIGINS` on Render for the dashboard and approved embedding origins. CORS alone does not control who can call the public API.
 
-Usage lives in backend/data/usage/{owner}.json and rolls over at UTC midnight. STUDIO_DAILY_TURNS (500), STUDIO_DAILY_PREVIEWS (30), STUDIO_DAILY_INDEXES (50), STUDIO_DAILY_ENROLLMENTS (5) and STUDIO_DAILY_CREATES (25) are nonnegative integer server limits. Attempts count even on failure. Index operations include Builder creation and uploads. STT, translation, Prism, LLM, available token totals and TTS metrics are operational estimates, not invoices. Provider retries may increase calls. Daily limits are shared across assistants. Move locking, counters and jobs to shared infrastructure before running multiple workers or replicas.
+Usage lives in `vs_records` on Supabase or `backend/data/usage/{owner}.json` locally and rolls over at UTC midnight. STUDIO_DAILY_TURNS (500), STUDIO_DAILY_PREVIEWS (30), STUDIO_DAILY_INDEXES (50), STUDIO_DAILY_ENROLLMENTS (5) and STUDIO_DAILY_CREATES (25) are nonnegative integer server limits. Attempts count even on failure. Index operations include Builder creation and uploads. STT, translation, Prism, LLM, available token totals and TTS metrics are operational estimates, not invoices. Provider retries may increase calls. Daily limits are shared across assistants. Move locking, counters and jobs to shared infrastructure before running multiple workers or replicas.
 
 Run python -m unittest discover -s tests from backend. From frontend run node node_modules/typescript/bin/tsc --noEmit and node --check public/widget.js. For the Chromium smoke test use an isolated offline API, an authenticated disposable test account and a local frontend on port 3000. Install playwright-core and Chromium in your test environment, set TEST_API to that API origin and TEST_TOKEN to the disposable session, then run node tests/studio.cjs. The test creates an assistant in that workspace. Use only an isolated test environment.

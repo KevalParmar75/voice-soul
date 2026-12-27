@@ -59,7 +59,7 @@ Open [Voice Soul](http://localhost:3000) or [the sample widget](http://localhost
 
 ## Create and embed an assistant
 
-Sign in or create an account at [Studio](http://localhost:3000/studio). Create an assistant, then select it in the workspace.
+Use [Quick Builder](https://voicesoul.runs-on.dev/builder) for a first widget. Choose **Continue in Studio** to edit the same assistant, or start in [Studio](https://voicesoul.runs-on.dev/studio). Sign in, then create an assistant or choose one from Overview. For local development use the same routes on `http://localhost:3000`.
 
 | Studio | What to do |
 | --- | --- |
@@ -82,7 +82,17 @@ Paste the generated tag before `</body>` on your site. The `data-studio` attribu
 
 The embed contains a public assistant ID. Keep database credentials and API keys on the server. Only index information you want visitors to receive. Existing Builder embeds still support [inline settings](docs/USER_GUIDE.md).
 
-## Deploy with Render and Supabase
+## Production deployment
+
+The [live site](https://voicesoul.runs-on.dev/) uses three services.
+
+| Service | Responsibility | Configuration |
+| --- | --- | --- |
+| Vercel | Next.js frontend and [widget.js](https://voicesoul.runs-on.dev/widget.js) | Root `frontend`, public `NEXT_PUBLIC_API_URL` |
+| Render | FastAPI, authentication, indexing and Sarvam requests | Root `backend`, server environment below |
+| Supabase | Persistent PostgreSQL data and pgvector | Session pooler connection used only by FastAPI and the migration tool |
+
+For routine releases, keep the existing Supabase connection. Deploying frontend or API changes does not require importing data again.
 
 **Moving an existing installation?** [Back up and migrate the data](docs/POSTGRES.md) before restarting or redeploying the old service. Files on Render’s ephemeral disk can disappear during a deploy.
 
@@ -97,8 +107,9 @@ SARVAM_API_KEY=YOUR_SARVAM_KEY
 CORS_ORIGINS=https://your-frontend.example,https://your-website.example
 ```
 
-4. Deploy the frontend from `frontend` as a Next.js app. Set `NEXT_PUBLIC_API_URL` to the Render backend’s HTTPS origin **before building**. No Supabase credentials belong in the frontend.
-5. Check `/api/health` on the backend for `"storage": "postgres"`. Create a test assistant, restart the backend and confirm the assistant and its sources are still available.
+4. In Vercel, import the repository, choose **Next.js**, and set **Root Directory** to `frontend`. Set `NEXT_PUBLIC_API_URL` in Production to the Render HTTPS origin, for example `https://your-api.onrender.com` without `/api`. Redeploy after changing this build-time value. Keep database and provider credentials on Render.
+5. In Render, set `CORS_ORIGINS` to the exact Vercel site origin and approved embedding origins, separated by commas. The live site uses `https://voicesoul.runs-on.dev`. Include any preview origin you intend to test. Omit paths and trailing slashes.
+6. Check the Render `/api/health` response for `"storage": "postgres"`. Verify the Vercel `/widget.js` URL, sign in, and test an assistant from an approved host. Confirm the same assistant and sources are available after a backend restart.
 
 Startup creates the tables, enables pgvector and applies row-level security. The backend needs a database role with permission to initialize and access these tables. On Render, a missing `DATABASE_URL` stops startup to protect against accidental use of temporary storage.
 
@@ -152,6 +163,8 @@ Enabling this sends indexed text and visitor questions to the embedding provider
 | ਪੰਜਾਬੀ | `pa-IN` | `anand_pa_conversation` |
 | Odia / ଓଡ଼ିଆ | `od-IN` | `ipsita_or_customer` |
 
+Voice Soul supports all 11 languages above. Each assistant can offer a subset. The [PayFlow demo](https://voicesoul.runs-on.dev/demo) offers English, Hindi, Tamil, Telugu, Kannada, Bangla and Odia.
+
 Preset voices switch to a compatible speaker when the visitor changes languages. A saved custom voice can speak across enabled languages. For Latin-script Hinglish or Gujlish, selecting the intended language can improve detection.
 
 ## Application Routes
@@ -159,13 +172,13 @@ Preset voices switch to a compatible speaker when the visitor changes languages.
 | Route | Access | Purpose |
 | --- | --- | --- |
 | `/` | Public | Voice demo, 11-language greeting preview, Gujarati conversation, use cases and installation preview. |
-| `/studio` | Signed-in | Manage assistants, sources, voice profiles, agent behavior, widget previews, deployment and usage. |
-| `/builder` | Signed-in | 3-column widget workspace: widget list (left), unified Content & style form + Document AI upload (center), live preview link & embed snippet (right). |
+| `/studio` | Public introduction, signed-in workspace | Overview, assistant selection, Content, Voice identity, Agent, Widget and Usage. |
+| `/builder` | Sign in to manage widgets | Quick Builder for URL or text setup, Document AI uploads, previews, embed code and handoff to Studio. |
 | `/docs` | Public | Copy-ready install guide (HTML, Next.js, React / Vite) and script tag attribute reference. |
 | `/lab` | Public (demo) / Signed-in (own widgets) | Voice Soul Intelligence Lab: single query or 7-case batch probe with scores, citations, flags, stage latency bars, and raw JSON. |
 | `/demo` | Public | PayFlow India sandbox embedding `/widget.js` live. |
 | `/login` | Public | Dedicated Sign In / Create Account page. |
-| `/preview/[siteId]` | Owner (or demo) | Live preview of an indexed widget with its pages, summaries, auto-extracted FAQs, and raw JSON. |
+| `/preview/[siteId]` | Signed-in owner or signed-in demo viewer | Inspect indexed pages, summaries, FAQs and raw JSON. |
 
 ## Tests and benchmarks
 

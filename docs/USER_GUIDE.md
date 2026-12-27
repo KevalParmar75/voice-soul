@@ -11,7 +11,7 @@ For real-world context recipes (handicraft shop, clinic, food brand, coaching, S
 Voice Soul separates **private widget management** from the **public visitor runtime**:
 
 - **Public pages (no login required):** `/` (landing & hero demo), `/demo` (PayFlow India sandbox), `/docs` (install guide), and `/lab` (can test the seeded `demo-payflow` widget publicly).
-- **Private pages (login required):** `/builder` (create/manage widgets, upload documents, delete widgets) and `/preview/[siteId]` (inspect your private widget's indexed pages, FAQs, and JSON).
+- **Signed-in tools** include [Quick Builder](https://voicesoul.runs-on.dev/builder), [Studio](https://voicesoul.runs-on.dev/studio) and `/preview/[siteId]`. Studio opens with an introduction for guests. Sign in to create or manage assistants.
 - **Authentication:** Accounts are created via `/login` or the Sign In dialog in the top nav using email + password (hashed with salted `scrypt`). Sessions use Bearer tokens stored client-side and expire after `SESSION_TTL_HOURS` (default `168` hours / 7 days).
 - **Strict isolation:** Every `GET`, `POST /documents`, and `DELETE` operation on `/api/sites/{site_id}` verifies ownership (`owner_id`). Other visitors cannot browse, preview, upload to, or delete your widgets.
 - **Public widget runtime:** Embedded `widget.js` calls `POST /api/voice-ask`, which does **not** require visitors on your website to sign in. Abuse is controlled via sliding-window rate limits per IP and per `site_id`.
@@ -19,6 +19,8 @@ Voice Soul separates **private widget management** from the **public visitor run
 ---
 
 ## 2. Creating a Widget in `/builder`
+
+Choose Quick Builder for a first embed. Select **Continue in Studio** to manage multiple sources, voice profiles, agent settings and usage for the same assistant. See the [Studio walkthrough](STUDIO.md#using-studio).
 
 The `/builder` workspace uses a 3-column desktop layout (stacking on mobile):
 
@@ -38,7 +40,7 @@ The `/builder` workspace uses a 3-column desktop layout (stacking on mobile):
 
 ### Deleting a Widget
 
-Click the delete icon on a widget in the left list. A confirmation dialog appears before calling `DELETE /api/sites/{site_id}`, permanently removing that widget's JSON file from `backend/data/sites/`.
+Use the delete control for the selected widget and confirm. `DELETE /api/sites/{site_id}` removes the assistant and its indexed content from the active store. Any existing embed using its ID will stop answering. Workspace voices remain available until deleted separately.
 
 ---
 
@@ -57,7 +59,7 @@ Before pasting the embed tag on your live site, open **`/preview/[siteId]`** fro
 
 ## 4. Embedding `widget.js` on Your Website
 
-Copy your personalized snippet from `/builder` or `/docs`. Replace `https://your-widget-host` with the URL serving `frontend/public/widget.js` (your deployed Vercel/Next.js URL) and `data-api-url` with your deployed FastAPI backend URL.
+For saved Studio settings, copy the script from **Studio → Widget**. For inline settings, use Quick Builder or adapt a template from [the installation guide](https://voicesoul.runs-on.dev/docs). Replace `https://your-widget-host` with the Vercel origin serving `/widget.js` and `data-api-url` with the Render HTTPS origin. Add the embedding site’s origin to `CORS_ORIGINS` on Render. The browser does not need Supabase credentials.
 
 ### Plain HTML
 
@@ -128,7 +130,8 @@ export default function RootLayout({
 
 | Attribute | Required | Default | Description |
 | --- | --- | --- | --- |
-| `data-site-id` | Yes | `demo-payflow` | Unique widget ID generated in `/builder`. |
+| `data-site-id` | Yes for your own widget | `demo-payflow` | Public assistant ID from Quick Builder or Studio. |
+| `data-studio` | Optional | Absent | Fetch saved settings from `/api/widget/{id}`. Omit for inline settings. |
 | `data-api-url` | Recommended | `http://localhost:8000` | Base URL of the FastAPI backend (trailing slashes stripped automatically). |
 | `data-langs` | Optional | `en-IN,hi-IN,ta-IN,te-IN` | Comma-separated BCP-47 codes shown as language pills inside the widget. |
 | `data-theme-color` | Optional | `#ea580c` | Validated CSS hex, `rgb(a)`, or `hsl(a)` accent color. Invalid values fall back safely. |
@@ -175,12 +178,12 @@ The **Voice Soul Intelligence Lab** lets you test and debug retrieval, guardrail
 
 | Symptom | Likely Cause | Fix |
 | --- | --- | --- |
-| Widget does not load on a live `https://` site | **Mixed Content** — browser blocks `http://localhost` script or API calls on HTTPS pages. | Deploy both `widget.js` (Vercel) and FastAPI (Render/Railway) over HTTPS and update `src` and `data-api-url`. Use `/preview/[siteId]` during local development. |
+| Widget does not load on a live HTTPS site | Mixed content or incorrect API origin. | Use HTTPS for Vercel and Render. Check `src` and `data-api-url`. Rebuild Vercel after changing `NEXT_PUBLIC_API_URL`. |
 | `400 Bad Request` on `POST /api/sites` when crawling a URL | Target URL blocked by SSRF guard (private/localhost IP), unreachable host, redirect to non-public IP, or response > 2 MB. | Verify the URL is publicly reachable over HTTP/HTTPS. For private/internal docs, paste text or upload a PDF via Document AI instead. |
-| `CORS` error in browser console | Frontend origin is missing from `CORS_ORIGINS` on the backend. | Set `CORS_ORIGINS=https://your-frontend.vercel.app,http://localhost:3000` (comma-separated, no trailing slash) in backend env vars and restart. |
+| `CORS` error in browser console | The dashboard or embedding site is missing from `CORS_ORIGINS`. | Set exact origins on Render, for example `https://voicesoul.runs-on.dev,https://shop.example.com`. Omit paths and trailing slashes. |
 | `429 Too Many Requests` | Rate limit reached on `/api/voice-ask` or `/api/auth/*`. | Respect the `Retry-After` response header or raise `VOICE_ASK_IP_LIMIT` / `VOICE_ASK_SITE_LIMIT` / `AUTH_IP_LIMIT` if needed. |
 | Backend replies `(Demo mode) ...` with no audio | `SARVAM_API_KEY` is missing or still set to `your_sarvam_api_key_here`. | Add a valid Sarvam AI API key to `backend/.env` (or host env vars) and restart. Check `GET /api/health` → `"sarvam_configured": true`. |
-| First request takes 30–60s on Render | Free-tier cold start spinning up the container. | Wait for the initial wake-up request, or hit `/api/health` before starting a live demo. |
+| First request on Render is slow | The service may be starting. | Check the Render `/api/health` endpoint and service logs before retrying. |
 | Mic permission error in widget | User denied browser microphone access, or page is served on insecure non-localhost HTTP. | Serve over HTTPS (or `http://localhost`), allow microphone permission in browser settings, or type the question instead. |
 | `Document AI` upload returns `502` | Missing `SARVAM_API_KEY`, upstream timeout (> 60s), or unsupported/corrupted file content. | Confirm `sarvam_configured: true`, verify file is a valid `.pdf`/`.png`/`.jpg`/`.webp` under 15 MB, and retry. |
 | Stale Next.js dev error (`global-error.js` or missing chunk) | `next build` ran while `next dev` was active, leaving mismatched `.next` cache. | Stop `next dev`, delete `frontend/.next`, and restart `npm run dev`. |

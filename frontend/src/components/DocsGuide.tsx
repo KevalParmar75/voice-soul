@@ -71,7 +71,8 @@ export default function RootLayout({
 };
 
 const ATTRIBUTES = [
-  { name: "data-site-id", desc: "Required. Unique widget ID created in the builder." },
+  { name: "data-site-id", desc: "Your assistant ID from Quick Builder or Studio." },
+  { name: "data-studio", desc: "Add this attribute to load saved Studio settings. Omit it to use the inline options below." },
   { name: "data-api-url", desc: "Base URL of the voice API." },
   { name: "data-langs", desc: "Comma-separated BCP-47 language codes (e.g. en-IN,hi-IN,gu-IN)." },
   { name: "data-theme-color", desc: "Hex accent color used for the floating button." },
@@ -87,7 +88,14 @@ export function DocsGuide() {
     <section className="svw-container svw-page svw-page-stack">
       <header className="svw-builder-header">
         <h1 className="svw-section-title">Install your widget</h1>
-        <p className="svw-section-sub">Choose a framework, then replace the sample host and site ID.</p>
+        <p className="svw-section-sub">
+          For saved settings, copy the embed from <Link href="/studio">Studio</Link> under Widget.
+          For inline settings, choose a framework and replace the sample host and site ID.
+        </p>
+        <p className="svw-section-sub">
+          Use the Vercel site origin for the script and the Render API origin for <code>data-api-url</code>.
+          Add your website’s origin to <code>CORS_ORIGINS</code> on Render.
+        </p>
       </header>
       <div className="svw-split">
         <div className="svw-panel">
@@ -98,7 +106,7 @@ export function DocsGuide() {
           </TabList>
           <CodeBlock title={active.title} language={active.lang} code={active.code} width="100%" hasCopyButton />
           <div className="svw-actions">
-            <Link href="/builder" className="svw-primary-link">Open builder</Link>
+            <Link href="/builder" className="svw-primary-link">Open Quick Builder</Link>
             <Link href="/demo">Try live demo</Link>
           </div>
         </div>

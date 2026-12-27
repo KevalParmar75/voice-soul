@@ -4,7 +4,7 @@ Base URL (local): `http://localhost:8000`
 OpenAPI / Swagger UI: `http://localhost:8000/docs`  
 Service: `Voice Soul API` v`0.3.0` (`backend/main.py`)
 
-For setup and walkthroughs, see [USER_GUIDE.md](USER_GUIDE.md) and [ARCHITECTURE_AND_SECURITY.md](ARCHITECTURE_AND_SECURITY.md).
+The live frontend and widget run on Vercel. Use the Render service origin as the API base URL. Its `/docs` serves FastAPI Swagger UI, while [the website’s `/docs`](https://voicesoul.runs-on.dev/docs) explains widget installation. See [deployment](../README.md#production-deployment) and the [user guide](USER_GUIDE.md).
 
 ---
 
@@ -44,14 +44,16 @@ Common status codes: `400` (validation/SSRF/upload error), `401` (auth required 
 
 ### `GET /api/health`
 
-Health check and API key presence indicator.
+Shows the storage mode and provider configuration. Local JSON mode returns `"storage": "files"`. The following example uses Supabase without an embedding provider. Configuration flags do not test live provider access.
 
 **Response (`200 OK`):**
 
 ```json
 {
   "status": "ok",
-  "sarvam_configured": true
+  "sarvam_configured": true,
+  "storage": "postgres",
+  "embeddings_configured": false
 }
 ```
 
@@ -67,7 +69,7 @@ Returns public metadata for the seeded `demo-payflow` sandbox site (no auth requ
   "name": "PayFlow India",
   "url": "https://payflow.example.in",
   "description": "Instant UPI, payout automation, and GST-ready invoicing for Indian SMEs.",
-  "languages": ["en-IN", "hi-IN", "ta-IN", "te-IN", "kn-IN", "bn-IN"],
+  "languages": ["en-IN", "hi-IN", "ta-IN", "te-IN", "kn-IN", "bn-IN", "od-IN"],
   "voice": "ishita_en_customer",
   "greeting": "Namaste! Ask me anything about PayFlow pricing, UPI settlements, or API integration.",
   "theme_color": "#ea580c",
@@ -207,7 +209,7 @@ curl -X POST http://localhost:8000/api/sites/my-docs-a1b2c3/documents \
 
 ### `DELETE /api/sites/{site_id}`
 
-**Auth required (owner only).** Deletes the widget's JSON file. Public demo sites cannot be deleted (`403`).
+**Auth required (owner only).** Deletes the assistant and its indexed content. Public demos cannot be deleted. Workspace custom voices are managed separately.
 
 **Response (`200 OK`):** `{ "deleted": "my-docs-a1b2c3" }`
 
@@ -301,7 +303,7 @@ curl -X POST http://localhost:8000/api/voice-ask \
 
 ## Per-Site JSON Schema
 
-Each widget is stored atomically at `backend/data/sites/<site_id>.json`:
+This example shows the shared record format. Production stores assistants in `vs_sites` and active search chunks in `vs_chunks` on Supabase. Local file mode writes `backend/data/sites/<site_id>.json`. Studio can add source, profile, agent, widget and audit fields.
 
 ```json
 {
@@ -349,4 +351,4 @@ When served via `store.py`, compatibility fields `sections` and `chunks` are der
 
 ## Assistant Studio
 
-See [Studio API and deployment](STUDIO.md#api) for the authenticated /api/studio routes, public widget configuration, usage limits and existing assistant compatibility.
+See [Studio API and deployment](STUDIO.md#api) for authenticated assistant and voice routes. Public embeds with `data-studio` call `GET /api/widget/{id}` to load saved display settings. The homepage mic uses `site_id=voice-soul`. The PayFlow sandbox uses `site_id=demo-payflow`.

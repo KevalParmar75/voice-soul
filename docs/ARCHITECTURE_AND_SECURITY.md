@@ -4,6 +4,8 @@
 
 ## 1. System Architecture
 
+[Vercel](https://voicesoul.runs-on.dev/) serves Next.js and `/widget.js`. The dashboard and embedded widgets call the FastAPI service on Render over HTTPS. FastAPI manages sessions, checks ownership and stores records in [Supabase PostgreSQL](POSTGRES.md). Sarvam and optional embedding requests originate from the backend.
+
 ```text
 [Any Website]
   └─ <script src="/widget.js" data-site-id="...">   (Shadow DOM, XSS-safe, MediaRecorder MIME negotiation)
@@ -14,12 +16,12 @@
   ├─ 2. Language Detection      → multilingual.detect_script_language + history continuity
   ├─ 3. Prompt-Injection Guard  → retrieval.detect_prompt_injection (blocks override & XML breakouts)
   ├─ 4. Parallel Triage         → mayura:v1 translate-to-EN  ∥  sarvam-prism (System-1 intent/scope)
-  ├─ 5. Weighted BM25 Retrieval → retrieval.retrieve (EN/HI/GU aliases, brand filter, dedupe, threshold)
+  ├─ 5. Retrieval              → BM25 plus optional owner-scoped pgvector matches
   |     On a non-English keyword miss, Sarvam can select relevant site records by meaning.
   ├─ 6. Abstention Gate         → returns polite localized abstention + contact if evidence < threshold
   ├─ 7. Grounded Generation     → sarvam-105b-conversations (delimited XML evidence, cacheable prefix, multi-turn)
   ├─ 8. Citation Verification   → retrieval.filter_used_citations (evidence overlap check)
-  └─ 9. Graceful Voice Output   → bulbul:v4-flash (language-matched speaker; never drops text on TTS failure)
+  └─ 9. Speech                 → Bulbul or a saved custom voice, with text fallback
 ```
 
 ### Ingestion Pipeline (`POST /api/sites` & `POST /api/sites/{id}/documents`)
@@ -27,7 +29,7 @@
 - **Safe HTTP fetching:** `security.safe_httpx_get` enforces manual per-hop redirect validation, a 2 MB response body cap, and strips stale `content-encoding`/`content-length`/`transfer-encoding` headers after `iter_bytes()` decompression to prevent double-decode errors on gzip/br responses.
 - **Crawler:** Sitemap-first (`robots.txt` + `/sitemap.xml` + `/sitemap_index.xml` with recursive `<sitemapindex>`) using Scrapling (`Fetcher` / optional `DynamicFetcher`) with `safe_httpx_get` fallback, cross-page boilerplate removal, duplicate content-hash skip, and structural FAQ extraction (`FAQPage` JSON-LD, `<details>`, `<dl>`, question headings).
 - **Document AI:** Optional PDF/image uploads (`<= 15 MB`, allowlisted extensions + MIME + magic-byte check) parsed via `POST /doc-ai/v1/job/parse` (polled via `/status` and `/results`) and merged into the site's JSON.
-- **Production storage** uses [PostgreSQL with pgvector](POSTGRES.md) on Render. Back up existing data before redeploying.
+- **Production storage** uses [Supabase PostgreSQL with pgvector](POSTGRES.md). Render hosts the API. Routine deployments reuse the existing database.
 - **Local JSON storage:** Atomic temp-file + `fsync` + `os.replace` writes to `backend/data/sites/<site_id>.json` with mtime-aware in-memory caching and non-destructive migration from legacy `sites.json`.
 
 ### Frontend Architecture (`frontend/`)
@@ -59,7 +61,7 @@
 ## 3. Running Tests & Reproducible Benchmarks
 
 ```powershell
-# All automated backend unit & regression tests (32/32 passing)
+# Backend unit and regression tests. The pgvector test needs a disposable TEST_POSTGRES_URL.
 python -m unittest discover -s backend/tests -v
 
 # Reproducible multilingual benchmark (offline deterministic mode — zero API spend)
@@ -94,7 +96,12 @@ Generated `2026-12-25` on `voice-soul-payflow-benchmark` v`1.0` (`25` cases, `mo
 
 ## 4. Deployment & Environment Variables
 
-**Backend (`backend/.env`):**
+Follow [production deployment](../README.md#production-deployment). Use a single Render API instance with one worker because locks and rate limits are process-local.
+
+**Render backend** (local development uses `backend/.env`)
+- `DATABASE_URL` — Supabase session pooler URI. Required on Render. Set `REQUIRE_POSTGRES=1` to enforce database storage elsewhere.
+- `EMBEDDING_URL`, `EMBEDDING_MODEL`, `EMBEDDING_API_KEY`, `VECTOR_MIN_SIMILARITY` — [optional semantic search](POSTGRES.md#semantic-search)
+- `STUDIO_DAILY_*` — [workspace quotas](STUDIO.md#deployment-and-verification)
 - `SARVAM_API_KEY` — Sarvam AI API subscription key (omit for demo mode)
 - `PORT` — server port (default `8000`)
 - `CORS_ORIGINS` — comma-separated allowed origins (avoid `*` in production)
@@ -106,7 +113,7 @@ Generated `2026-12-25` on `voice-soul-payflow-benchmark` v`1.0` (`25` cases, `mo
 - `VOICE_ASK_SITE_LIMIT` / `VOICE_ASK_SITE_WINDOW_SECONDS` — default `120` / `60`
 - `AUTH_IP_LIMIT` / `AUTH_IP_WINDOW_SECONDS` — default `20` / `300`
 
-**Frontend (`frontend/.env.local`):**
+**Vercel frontend** (local development uses `frontend/.env.local`)
 - `NEXT_PUBLIC_API_URL` — deployed HTTPS FastAPI base URL
 
 ---
@@ -121,8 +128,8 @@ Generated `2026-12-25` on `voice-soul-payflow-benchmark` v`1.0` (`25` cases, `mo
 ---
 
 ## 6. 3-Minute Hackathon Demo Script
-1. On the homepage, tap the mic and ask about PayFlow UPI fees in Hindi or Gujarati. Show the transcript, spoken reply and copy button.
-2. **Builder (`/builder`):** Sign in → show private 3-column workspace, add a URL (sitemap-first crawler) or attach a PDF via **Document AI**, copy the 1-line `<script>` tag.
+1. Ask the homepage mic about Voice Soul. Open `/demo` for PayFlow India questions about pricing or settlements.
+2. In **Quick Builder**, create a widget from a public URL. Choose **Continue in Studio**, select a voice and test the saved assistant. Copy the embed from Widget.
 3. **Preview (`/preview/[siteId]`):** Open the preview — show crawled pages, structured summaries, auto-extracted FAQs, and raw JSON.
 4. **Intelligence Lab (`/lab`):** Click **Run preset batch (7)** — show EN, HI, GU, Hinglish, unanswerable abstention, human escalation contact handoff, prompt-injection blocking, BM25 scores, citations, and per-stage latency bars live.
 

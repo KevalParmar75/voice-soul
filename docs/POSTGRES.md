@@ -1,18 +1,20 @@
-# PostgreSQL and pgvector on Render
+# Supabase PostgreSQL and pgvector
 
-## Supabase database with a Render backend
+## Production connections
 
-Back up the live data first as described below. Use a dedicated Supabase project instead of creating a Render database. In Supabase open Connect and copy the **Session pooler** URI (port 5432). Replace the password placeholder with your URL-encoded database password. Append `?sslmode=require` or use `&sslmode=require` if there are already query parameters. Use this URL for both the importer and the Render backend. The Render internal and external URL distinction below applies only to Render-hosted Postgres.
+Vercel serves the frontend and widget. Both call FastAPI on Render. Only the backend connects to Supabase during normal operation. See [production deployment](../README.md#production-deployment) for build commands and environment settings.
 
-Use the default pooler database owner for setup and runtime. Startup enables the vector extension, creates the tables and enables row-level security with no client policies. Keep these tables private. No frontend Supabase keys are required. On Render, add DATABASE_URL under the backend service's Environment tab and choose Save only until the backup and import are verified. Deploy the new code and check /api/health for storage=postgres.
+In Supabase, open **Connect** and copy the **Session pooler** URI on port `5432`. Replace the password placeholder with the URL-encoded database password and append `?sslmode=require` (or `&sslmode=require` if the URI already has parameters). Set this URI as `DATABASE_URL` on Render. Never put it in a public frontend variable.
 
-## Before the first deployment
+For a fresh database, start the API with a role that can initialize the schema and access the tables. Startup enables pgvector and row-level security without client policies. Check `GET /api/health` for `"storage": "postgres"`. A missing database URL on Render or a failed database initialization stops startup. For an existing Supabase deployment, keep the same database and skip the JSON importer.
 
-**Back up the currently running service before triggering any redeploy, restart or environment change.** Render's ephemeral disk can disappear on all three. Check whether backend/data actually contains production data or sits on an existing persistent disk. If the deployed version already uses another database, back that up separately. The importer handles Voice Soul JSON only.
+## One-time migration from local JSON
+
+Follow these steps only when moving existing Voice Soul files into an empty Supabase database. Back up the running instance before any restart or deployment. Render's temporary filesystem can disappear during either operation.
 
 1. Pause writes to the existing site. Copy the complete data directory from the running backend to private storage. Include users.json, sessions.json, sites/, usage/ and voices/ where present. Verify the backup opens and compare counts with the running app. Treat it as sensitive. Never commit it, place it in public assets or print it to build logs. If the current instance has already lost its files, only an existing backup can restore them.
-2. Create a durable Render Postgres database in the API's region. Choose a plan with suitable retention and backups. [Free Render databases expire after 30 days](https://render.com/docs/free). A persistent database is independent of the web service deployment.
-3. From a trusted workstation with the backup, install backend/requirements.txt and set DATABASE_URL in the shell to the database's **external** connection URL with TLS. Use a restricted network allowlist. From backend run the following command **before starting the new API**. Skip it only for a fresh installation.
+2. Prepare a dedicated Supabase database and copy its session pooler URI as above. Keep the old service unchanged until the import is verified.
+3. On a trusted workstation, install `backend/requirements.txt` and set `DATABASE_URL` in the shell to that URI. From `backend`, run the following command before starting the new API.
 
 ```sh
 python import_data.py /private/backup/data
@@ -20,12 +22,12 @@ python import_data.py /private/backup/data
 
 The command initializes the schema and imports in a single data transaction. It requires users.json and rejects nonempty destinations other than built-in demos. Session identifiers become SHA-256 digests. Orphaned sessions are skipped. sites.json is read only if sites/ is absent to avoid restoring deleted legacy records. Unknown owners and duplicate assistant IDs abort the import. Verify the printed counts. The backup is untouched. Do not auto-run the import on every deploy.
 
-4. Set DATABASE_URL on the backend service to the **internal** Render connection URL. Keep the same SARVAM_API_KEY organization for existing custom voices. Do not expose these values to Next.js. Deploy with backend as root, build command `pip install -r requirements.txt`, start command `uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1`. Use one instance because existing configuration and quota locks are process-local. Render startup refuses missing DATABASE_URL. Set REQUIRE_POSTGRES=1 for that protection on other hosts. A connection or schema error stops startup.
+4. Set the same Supabase URI on Render. Keep the same Sarvam organization for existing custom voices. Follow the [deployment steps](../README.md#production-deployment) and use one API worker and one instance.
 5. Check /api/health for storage=postgres. Sign in with a migrated account, compare assistants, sources, usage and voice profiles, and test an existing embed. Restart the new service and verify again before reopening writes. Retain the private backup until verified. Restrict external database access when done. Test database restores periodically.
 
 ## Storage
 
-The API enables [pgvector on Render](https://render.com/docs/postgresql-extensions) with `CREATE EXTENSION IF NOT EXISTS vector`. Initialize with the database owner if the application role cannot enable extensions. The schema is defined in backend/database.py.
+The API runs `CREATE EXTENSION IF NOT EXISTS vector` at startup. See [database.py](../backend/database.py) for the schema.
 
 - vs_records stores JSONB per user, session, workspace usage and private voice registry. The user email index enforces uniqueness.
 - vs_sites stores each assistant, its owner, audit log, sources and configuration. Original IDs and widget snippets remain valid.

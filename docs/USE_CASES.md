@@ -10,7 +10,9 @@ This guide shows **how to prepare great context** in Voice Soul and includes **6
 
 ## How to Combine a Website + Extra Details in Voice Soul
 
-Because Voice Soul treats `raw_text` and `url` as separate creation modes (if you fill both when creating a widget, pasted text takes precedence over crawling), use one of these two patterns:
+In [Studio](STUDIO.md#using-studio), add the website in **Content**, then add FAQs, manual text or documents as separate sources for the same assistant. Re-index the website when it changes. Test a question from each source in **Agent** before publishing. Only include material suitable for public answers.
+
+Quick Builder uses pasted text first when both `raw_text` and `url` are supplied during creation. For that workflow, choose either approach below.
 
 1. **Full Website + Extra Context PDF *(Recommended for multi-page sites)*:**
    - **Step 1:** Create the widget in `/builder` with your **Website URL** only (let the sitemap crawler extract all your pages and FAQs).
