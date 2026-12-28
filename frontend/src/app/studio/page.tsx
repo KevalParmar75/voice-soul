@@ -23,6 +23,10 @@ import { StudioHero } from "./StudioHero";
 import { CustomVoices, type CustomCatalog } from "./CustomVoices";
 
 type Source = {
+  url?: string;
+  text?: string;
+  depth?: number;
+  limit?: number;
   id: string;
   kind: string;
   name: string;
@@ -193,8 +197,14 @@ function Workspace() {
   const [notice, tell] = useState("");
   const [progress, report] = useState<number>();
   const [result, show] = useState<Result>();
-  const [kind, pick] = useState("website");
+  const [sourceId, selectSource] = useState<string>();
+  const [newKind, pick] = useState("website");
   const site = data?.assistants.find((s) => s.id === id);
+  const source =
+    sourceId === ""
+      ? undefined
+      : (site?.sources.find((s) => s.id === sourceId) ?? site?.sources[0]);
+  const kind = source?.kind ?? newKind;
   const hasContent = site?.sources.some(
     (s) => s.enabled && !s.error && s.count > 0,
   );
@@ -294,24 +304,27 @@ function Workspace() {
     }
   }
   function switchTab(i: number, cloning = false) {
+    selectSource(undefined);
+    pick("website");
     setCloneMode(cloning);
     window.scrollTo(0, 0);
     go(i);
     tell("");
     show(undefined);
   }
-  function add(e: FormEvent<HTMLFormElement>) {
+  function saveSource(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     const fields = new FormData(form);
     const upload = kind === "document";
     send(
-      path + (upload ? "/documents" : "/sources"),
+      path +
+        (source ? "/sources/" + source.id : upload ? "/documents" : "/sources"),
       upload ? fields : { kind, ...Object.fromEntries(fields) },
-      "POST",
+      source ? "PUT" : "POST",
       "Index updated",
     ).then((ok) => {
-      if (ok) form.reset();
+      if (ok && !source) selectSource(ok.sources.at(-1)?.id);
     });
   }
   if (!data) return <p role="status">{notice || "Loading assistants…"}</p>;
@@ -630,87 +643,147 @@ function Workspace() {
                   )}
                   {tab === 0 && (
                     <>
-                      <form onSubmit={add}>
-                        <Select
-                          label="Source type"
-                          value={kind}
-                          onChange={pick}
+                      {site.sources.length > 0 && (
+                        <Dropdown
+                          label="Saved source"
+                          isDisabled={busy}
+                          value={source?.id ?? ""}
+                          onChange={(next) => {
+                            selectSource(next);
+                            pick("website");
+                            tell("");
+                          }}
                           options={[
-                            "website",
-                            "document",
-                            "faq",
-                            "manual",
-                            "business",
-                            "product",
-                            "policy",
+                            ...site.sources.map((s) => ({
+                              value: s.id,
+                              label: s.name,
+                              description:
+                                s.kind === "import" ? "Quick Builder" : s.kind,
+                            })),
+                            { value: "", label: "Add another source" },
                           ]}
                         />
-                        {kind === "document" ? (
+                      )}
+                      {source && (kind === "import" || kind === "document") ? (
+                        <section>
                           <label>
-                            PDF, DOCX, TXT, Markdown or CSV · 5 MB
-                            <input
-                              type="file"
-                              name="file"
-                              accept=".pdf,.docx,.txt,.md,.markdown,.csv"
-                              required
-                            />
+                            {kind === "import"
+                              ? "Source name"
+                              : "Uploaded file"}
+                            <input readOnly value={source.name} />
                           </label>
-                        ) : (
-                          <>
+                          {source.url && (
                             <label>
-                              {kind === "faq" ? "Question" : "Source name"}
-                              <input name="name" required maxLength={180} />
+                              Public URL
+                              <input readOnly value={source.url} />
                             </label>
-                            {kind === "website" ? (
-                              <>
-                                <label>
-                                  Public URL
-                                  <input
-                                    type="url"
-                                    name="url"
-                                    placeholder="https://example.com"
-                                    required
-                                  />
-                                </label>
-                                <div className="pair">
-                                  <label>
-                                    Link depth
-                                    <input
-                                      type="number"
-                                      name="depth"
-                                      min="0"
-                                      max="4"
-                                      defaultValue="1"
-                                      required
-                                    />
-                                  </label>
-                                  <label>
-                                    Page limit
-                                    <input
-                                      type="number"
-                                      name="limit"
-                                      min="1"
-                                      max="25"
-                                      defaultValue="8"
-                                      required
-                                    />
-                                  </label>
-                                </div>
-                              </>
-                            ) : (
+                          )}
+                          <p>
+                            {kind === "import"
+                              ? "This Quick Builder index is read-only. Add another source to crawl a website with Studio settings."
+                              : "This file is already saved. Add another source to upload a new file."}
+                          </p>
+                          <a href={`/preview/${site.id}`}>
+                            View indexed content
+                          </a>
+                        </section>
+                      ) : (
+                        <form
+                          key={source?.id ?? "new-" + kind}
+                          onSubmit={saveSource}
+                        >
+                          {!source && (
+                            <Select
+                              label="Source type"
+                              value={kind}
+                              onChange={pick}
+                              options={[
+                                "website",
+                                "document",
+                                "faq",
+                                "manual",
+                                "business",
+                                "product",
+                                "policy",
+                              ]}
+                            />
+                          )}
+                          {kind === "document" ? (
+                            <label>
+                              PDF, DOCX, TXT, Markdown or CSV · 5 MB
+                              <input
+                                type="file"
+                                name="file"
+                                accept=".pdf,.docx,.txt,.md,.markdown,.csv"
+                                required
+                              />
+                            </label>
+                          ) : (
+                            <>
                               <label>
-                                {kind === "faq" ? "Answer" : "Knowledge"}
-                                <textarea
-                                  name="text"
+                                {kind === "faq" ? "Question" : "Source name"}
+                                <input
+                                  name="name"
+                                  defaultValue={source?.name}
                                   required
-                                  maxLength={12000}
+                                  maxLength={180}
                                 />
                               </label>
-                            )}
-                          </>
-                        )}
-                        <button className="primary">Add source</button>
-                      </form>
+                              {kind === "website" ? (
+                                <>
+                                  <label>
+                                    Public URL
+                                    <input
+                                      type="url"
+                                      name="url"
+                                      defaultValue={source?.url}
+                                      placeholder="https://example.com"
+                                      required
+                                    />
+                                  </label>
+                                  <div className="pair">
+                                    <label>
+                                      Link depth
+                                      <input
+                                        type="number"
+                                        name="depth"
+                                        min="0"
+                                        max="4"
+                                        defaultValue={source?.depth ?? 1}
+                                        required
+                                      />
+                                    </label>
+                                    <label>
+                                      Page limit
+                                      <input
+                                        type="number"
+                                        name="limit"
+                                        min="1"
+                                        max="25"
+                                        defaultValue={source?.limit ?? 8}
+                                        required
+                                      />
+                                    </label>
+                                  </div>
+                                </>
+                              ) : (
+                                <label>
+                                  {kind === "faq" ? "Answer" : "Knowledge"}
+                                  <textarea
+                                    name="text"
+                                    defaultValue={source?.text}
+                                    required
+                                    maxLength={12000}
+                                  />
+                                </label>
+                              )}
+                            </>
+                          )}
+                          <button className="primary">
+                            {source ? "Save changes" : "Add source"}
+                          </button>
+                        </form>
+                      )}
                       {hasContent && (
                         <div className="row">
                           <button onClick={() => switchTab(1)}>
@@ -1036,31 +1109,6 @@ function Voice({
               ),
             ]}
           />
-          <details className="voiceGallery">
-            <summary>Browse preset voices</summary>
-            <div>
-              {Object.entries(data.voices).map(([speaker, lang]) => {
-                const option = voiceChoice(speaker, language(lang));
-                return (
-                  <button
-                    type="button"
-                    key={speaker}
-                    aria-pressed={speaker === p.speaker}
-                    onClick={() => {
-                      set({ ...p, speaker });
-                      type(undefined);
-                    }}
-                  >
-                    {option.icon}
-                    <span>
-                      {option.label}
-                      <span>{option.description}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </details>
           <p>
             {isCustom
               ? "This voice speaks all enabled languages. Save the profile to apply it."
@@ -1118,12 +1166,7 @@ function Voice({
           (await send(endpoint + "/challenge", {}, "POST", ""))?.phrase
         }
         enroll={async (form) => {
-          const result = await send(
-            endpoint,
-            form,
-            "POST",
-            "Voice created.",
-          );
+          const result = await send(endpoint, form, "POST", "Voice created.");
           if (result?.speaker) {
             type(undefined);
             set({

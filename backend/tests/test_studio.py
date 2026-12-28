@@ -39,6 +39,21 @@ class StudioTest(unittest.TestCase):
         self.user["id"] = "bob"
         self.assertEqual(self.client.get(self.root).json()["assistants"], [])
 
+    def test_edit_saved_source(self):
+        path = self.path + "/sources"
+        data = dict(kind="faq", name="Refund policy", text="Thirty days")
+        src = self.client.post(path, json=data).json()["sources"][0]
+        item = path + "/" + src["id"]
+        self.assertEqual(src["text"], data["text"])
+        data["text"] = "Seven days"
+        self.assertEqual(self.client.put(item, json=data).status_code, 200)
+        store._site_cache.clear()
+        saved, = self.client.get(self.root).json()["assistants"][0]["sources"]
+        self.assertEqual(saved["id"], src["id"])
+        self.assertEqual(saved["text"], data["text"])
+        self.user["id"] = "bob"
+        self.assertEqual(self.client.put(item, json=data).status_code, 404)
+
     def test_sources(self):
         path = self.path + "/sources"
         result = self.client.post(

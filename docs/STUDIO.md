@@ -21,7 +21,7 @@ Quick Builder and Studio share assistant IDs, ownership and content. Existing em
 
 Open [Studio](https://voicesoul.runs-on.dev/studio) and sign in. Choose **Create assistant** or select an existing assistant from **Overview**. In Quick Builder, **Continue in Studio** opens the selected assistant directly. The assistant ID in the URL does not grant access.
 
-1. In **Content**, add sources and review the indexing report.
+1. In **Content**, select a saved source to review it. Save changes to update it in place, or choose **Add another source** for a blank form.
 2. In **Voice identity**, preview a preset and choose **Save profile**, or [enroll and apply your own voice](#custom-voices).
 3. In **Agent**, set the greeting and languages. Choose **Save agent**, then use **Test saved assistant** to check answers and citations.
 4. In **Widget**, check the preview, save and copy the script before the closing body tag. The preview opens automatically. Visitors see the saved auto-open preference. Reload an existing page to pick up display changes.
@@ -31,7 +31,7 @@ Open [Studio](https://voicesoul.runs-on.dev/studio) and sign in. Choose **Create
 
 * One authenticated account is one workspace. The API derives owner_id from the bearer token. Studio never accepts an owner ID. Public demos cannot be edited. A public assistant ID allows visitors to ask questions and see display information. Only add knowledge suitable for public answers. Never put secrets in instructions or sources.
 * Supabase stores assistant records in `vs_sites`. Local file mode uses `backend/data/sites/{id}.json`. Profiles copied between assistants are independent.
-* An older site appears as one Original index source. Its existing records are preserved together on first source edit. Re-index rebuilds this snapshot locally. Add a website source to crawl again. Disabling or deleting removes derived pages, FAQs, keyterms, overview and contact data from subsequent retrieval. Existing conversations, in-flight requests and operator backups can still contain earlier information.
+* An older site appears as a read-only Quick Builder source with its saved name and URL. Its existing records are preserved together on first source edit. Re-index rebuilds this snapshot locally. Add a website source to crawl again. Disabling or deleting removes derived pages, FAQs, keyterms, overview and contact data from subsequent retrieval. Existing conversations, in-flight requests and operator backups can still contain earlier information.
 * The backend persists extracted text and metadata. It discards raw uploads and enrollment audio after processing. Protect [database backups and local JSON exports](POSTGRES.md) as private data.
 
 ### Content and retrieval
@@ -69,6 +69,7 @@ All Studio routes require Authorization Bearer. See /docs on the API host for co
 | POST /api/studio | JSON name, returns new assistant |
 | POST /api/studio/{id}/sources | JSON kind, name, text or url, depth, limit. Kinds include website, faq, manual, business, product and policy |
 | POST /api/studio/{id}/documents | Multipart file |
+| PUT /api/studio/{id}/sources/{source} | Update a website or text source using the same kind and fields as creation. |
 | POST /api/studio/{id}/sources/{source} | JSON action toggle, delete, reindex or exclude. Supply url for page exclusion or restoration |
 | PUT /api/studio/{id}/profile | Name, description, speaker and pace |
 | POST /api/studio/voices/challenge | Issue a one-time consent phrase |

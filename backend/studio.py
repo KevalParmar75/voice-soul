@@ -61,11 +61,15 @@ class Create(Input):
 
 
 def view(site):
-    items = [
-        {k: v for k, v in src.items() if k not in ("pages", "faqs", "contact", "meta")}
-        | {"count": src.get("count", len(src["pages"]))}
-        for src in knowledge.sources(site)
-    ]
+    items = []
+    for src in knowledge.sources(site):
+        item = {k: v for k, v in src.items() if k not in ("pages", "faqs", "contact", "meta")}
+        item["count"] = src.get("count", len(src["pages"]))
+        if src["kind"] == "import":
+            item.update(name=site["name"], url=site.get("url", ""))
+        elif src["kind"] not in ("website", "document") and src["pages"]:
+            item["text"] = src["pages"][0]["text"]
+        items.append(item)
     return {"sources": items, "progress": progress.get(site["id"])} | {
         key: site.get(key)
         for key in (
@@ -194,8 +198,8 @@ def index(site, src, user, replace=False, counted=False):
         return commit(latest, "Indexed " + src["kind"])
 
 
-def entry(kind, name, text):
-    uid = uuid4().hex
+def entry(kind, name, text, uid=None):
+    uid = uid or uuid4().hex
     url = "doc://" + uid
     return dict(
         kind=kind,
@@ -244,15 +248,29 @@ def install(app, current_user):
                 "Created assistant",
             )
 
-    @router.post("/{sid}/sources")
-    def add(sid: str, data: Source, user=Depends(current_user)):
-        site = owned(sid, user)
+    def source_entry(data: Source, uid=None):
         if data.kind != "website" and not data.text:
             raise HTTPException(400, "Enter the source text.")
-        src = entry(data.kind, data.name, data.text)
+        src = entry(data.kind, data.name, data.text, uid)
         if data.kind == "website":
             src.update(url=data.url, depth=data.depth, limit=data.limit)
-        return index(site, src, user)
+        return src
+
+    @router.post("/{sid}/sources")
+    def add(sid: str, data: Source, user=Depends(current_user)):
+        return index(owned(sid, user), source_entry(data), user)
+
+    @router.put("/{sid}/sources/{uid}")
+    def update_source(sid: str, uid: str, data: Source, user=Depends(current_user)):
+        site = owned(sid, user)
+        old = next((s for s in knowledge.sources(site) if s["id"] == uid), None)
+        if not old:
+            raise HTTPException(404, "Unknown source")
+        if old["kind"] != data.kind:
+            raise HTTPException(400, "Add a new source to change the source type.")
+        src = source_entry(data, uid)
+        src.update(enabled=old["enabled"], excluded=old["excluded"])
+        return index(site, src, user, replace=True)
 
     @router.post("/{sid}/documents")
     def upload(sid: str, file: UploadFile, user=Depends(current_user)):
