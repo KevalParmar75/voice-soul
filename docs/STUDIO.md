@@ -22,7 +22,7 @@ Quick Builder and Studio share assistant IDs, ownership and content. Existing em
 Open [Studio](https://voicesoul.runs-on.dev/studio) and sign in. Choose **Create assistant** or select an existing assistant from **Overview**. In Quick Builder, **Continue in Studio** opens the selected assistant directly. The assistant ID in the URL does not grant access.
 
 1. In **Content**, add sources and review the indexing report.
-2. In **Voice identity**, preview a preset or [enroll your own voice](#custom-voices). Choose **Save profile**.
+2. In **Voice identity**, preview a preset and choose **Save profile**, or [enroll and apply your own voice](#custom-voices).
 3. In **Agent**, set the greeting and languages. Choose **Save agent**, then use **Test saved assistant** to check answers and citations.
 4. In **Widget**, check the preview, save and copy the script before the closing body tag. The preview opens automatically. Visitors see the saved auto-open preference. Reload an existing page to pick up display changes.
 5. Open **Usage** to review workspace activity and daily limits.
@@ -48,7 +48,12 @@ The API serves a curated subset of [Bulbul v4 Flash personas](https://docs.sarva
 
 ### Custom voices
 
-In Voice Identity Studio, select Create a custom voice. Speak the one-time English consent phrase first and continue in the chosen recording language. Record for 14 seconds in the browser or choose a 10–15 second mono PCM WAV (16-bit, 16–48 kHz, up to 1.5 MB). Review the clip, confirm you are its sole speaker and authorize public assistant use. Select Verify and create voice, then preview and save the profile. Custom voices use the assistant default language for previews and the resolved answer language for conversations. Only enroll yourself. Third-party or public figure impersonation is prohibited.
+Choose **Clone my voice** on Overview or in Voice identity. If you have no assistant yet, give it a name first.
+
+1. **Name your voice.** Select the language you will speak after the English phrase, then select **Show my reading script**.
+2. **Record both parts in one take.** Allow microphone access and wait for the timer. Start with the exact English phrase, including the last four words. Continue with the example greeting and talk about your website until recording stops at 14 seconds. Alternatively, upload a recording containing the current phrase (10–15 seconds, mono 16-bit PCM WAV, 16–48 kHz, up to 1.5 MB).
+3. **Review and consent.** Play the clip. If the beginning is missing, choose **Record again**. Only enroll yourself. Confirm your consent and choose **Verify and create voice**. If the challenge expires or verification fails, read the new phrase in your next recording.
+4. **Apply the voice.** Preview it, then choose **Use voice for** the named assistant. Wait for **Your voice is active**. Add content if needed, then test an answer. Previews use the assistant’s default language. Conversations use the resolved answer language.
 
 The server verifies a fresh ten-minute challenge through Saaras speech recognition before [creating the reference at Sarvam](https://docs.sarvam.ai/api-reference/voice-cloning/create-voice). Each workspace has one active phrase. This check and the speaker declaration provide consent evidence but cannot establish biometric identity, detect splicing or prevent all impersonation. Use independent speaker verification before opening enrollment to untrusted users. Recording requires HTTPS or localhost. STT and [cloned speech](https://docs.sarvam.ai/api-reference/voice-cloning/clone) can incur provider charges.
 

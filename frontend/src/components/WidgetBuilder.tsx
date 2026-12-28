@@ -541,10 +541,10 @@ function BuilderWorkspace() {
                           <Button
                             label={uploadingDoc ? "Uploading…" : "Upload file"}
                             size="sm"
-                            className="svw-control" variant="secondary"
+                            className="svw-secondary" variant="secondary"
                             isDisabled={!activeSite}
                             isLoading={uploadingDoc}
-                            icon={<Icon icon={FileUp} size="xsm" />}
+                            icon={<Icon icon={FileUp} size="sm" />}
                             onClick={() => fileInputRef.current?.click()}
                           />
                         </div>
@@ -723,7 +723,7 @@ function BuilderWorkspace() {
           <HStack gap={2} hAlign="end" wrap="wrap">
             <Button
               label="Cancel"
-              className="svw-control" variant="secondary"
+              className="svw-secondary" variant="secondary"
               isDisabled={deleting}
               onClick={() => {
                 setPendingDelete(null);

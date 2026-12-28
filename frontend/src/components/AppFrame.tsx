@@ -4,7 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AppShell } from "@astryxdesign/core/AppShell";
-import { Menu, Moon, Sun, X } from "lucide-react";
+import { LogOut, Menu, Moon, Sun, X } from "lucide-react";
 import { VoiceSoulLogo } from "./VoiceSoulLogo";
 import { useApp } from "./AppProvider";
 import { AuthDialog } from "./AuthDialog";
@@ -99,8 +99,8 @@ export function AppFrame({
               {colorMode === "dark" ? <Sun size={19} /> : <Moon size={19} />}
             </button>
             {user ? (
-              <button title={user.name} onClick={() => logout()}>
-                Sign out
+              <button className="svw-signout" aria-label="Sign out" title={`Sign out of ${user.name}`} onClick={() => logout()}>
+                <LogOut size={18} aria-hidden />
               </button>
             ) : (
               <button onClick={() => openAuthDialog("login")}>Sign in</button>

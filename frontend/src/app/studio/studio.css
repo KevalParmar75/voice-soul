@@ -541,7 +541,7 @@
     grid-template-columns: 1.2fr 1fr;
     align-items: start;
   }
-  .studio article[data-panel="2"] form:first-child {
+  .studio article[data-panel="2"] form:first-of-type {
     grid-row: span 3;
   }
   .studio article[data-panel="2"] form + form,
@@ -756,4 +756,65 @@
 }
 .studio article[data-panel="1"] .studioAnswer {
   order: -1;
+}
+
+.studio .studioNext {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.studioNext p { margin-top: 4px; }
+.setupPath {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-column: 1 / -1;
+  gap: 6px;
+}
+.studio .setupPath button {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 8px;
+  padding: 9px;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--svw-text-muted);
+  text-align: left;
+}
+.setupPath span {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  background: var(--svw-surface-alt);
+  font-size: 12px;
+}
+.studio .setupPath button[aria-current], .studio .setupPath button:hover {
+  color: var(--svw-accent-text);
+  background: var(--svw-surface);
+  box-shadow: var(--svw-lift);
+  border-color: var(--svw-border);
+}
+.setupPath [aria-current] span {
+  background: var(--svw-accent);
+  color: var(--svw-on-accent);
+}
+.studio .cloneGuide { max-width: 760px; }
+.cloneGuide h2 { scroll-margin-top: calc(var(--svw-nav-height) + 92px); }
+.cloneGuide .readScript { display: grid; gap: 8px; }
+.readScript strong { font-size: 14px; }
+.readScript blockquote + strong { margin-top: 10px; }
+.studio .cloneGuide blockquote { background: var(--svw-surface); border-radius: 10px; }
+.studio .cloneGuide blockquote:last-child { border-color: #ed924e; }
+.cloneGuide summary { cursor: pointer; margin-bottom: 8px; }
+.cloneGuide .row span { font-size: 13px; color: var(--svw-text-muted); font-variant-numeric: tabular-nums; }
+.studio .cloneGuide > button:last-child { background: transparent; box-shadow: none; border: 0; color: var(--svw-text-muted); }
+@media(max-width: 780px) {
+  .setupPath { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .studio .setupPath button { font-size: 13px; padding: 6px; gap: 6px; }
+  .studio .cloneGuide blockquote { padding: 10px 12px; }
 }

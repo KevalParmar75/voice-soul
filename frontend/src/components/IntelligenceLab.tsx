@@ -541,7 +541,7 @@ export function IntelligenceLab() {
           <HStack gap={2} wrap="wrap" vAlign="center" hAlign="between">
             <HStack gap={2} wrap="wrap" vAlign="center">
               <Button
-                className="svw-control" variant="secondary"
+                className="svw-secondary" variant="secondary"
                 size="sm"
                 label={
                   batchProgress

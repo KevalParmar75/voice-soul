@@ -168,7 +168,7 @@ export default function PreviewSitePage() {
         <HStack hAlign="between" vAlign="center" wrap="wrap" gap={3}>
           <Button
             label="Back to builder"
-            className="svw-control" variant="secondary"
+            className="svw-secondary" variant="secondary"
             size="sm"
             href="/builder"
             as={Link}

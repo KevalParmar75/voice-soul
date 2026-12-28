@@ -129,7 +129,7 @@ export function StudioHero({ site, voice, create, clone, preview }: Props) {
               {site.languages.length === 1 ? "language" : "languages"}
             </>
           ) : (
-            "Create an assistant that answers questions about your website in your own voice, across 11 languages."
+            "Start with a website or FAQ. Choose a preset voice or record your own, then test answers before adding the assistant to your site."
           )}
         </p>
         <div className="row">

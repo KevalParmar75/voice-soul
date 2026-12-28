@@ -107,10 +107,10 @@ const icons = [
   ChartColumn,
 ];
 const tips = [
-  "Connect public pages, upload files or write an answer.",
-  "Choose how your assistant sounds.",
-  "Set the rules for replies and test them against your sources.",
-  "Preview the embed, then publish it on your site.",
+  "Add a public webpage or a question and answer. This is what your assistant will use to answer visitors.",
+  "Keep the default voice, choose a preset or record your own. Save any changes before continuing.",
+  "Choose languages and save your settings. Then ask a question about the content you added.",
+  "Check the preview, save your changes and copy the script into your website.",
   "Workspace activity since midnight UTC.",
 ];
 const language = (code: string) =>
@@ -195,6 +195,9 @@ function Workspace() {
   const [result, show] = useState<Result>();
   const [kind, pick] = useState("website");
   const site = data?.assistants.find((s) => s.id === id);
+  const hasContent = site?.sources.some(
+    (s) => s.enabled && !s.error && s.count > 0,
+  );
   const path = root + "/" + id;
 
   async function read() {
@@ -442,6 +445,28 @@ function Workspace() {
             />
             {site ? (
               <>
+                <section className="studioNext">
+                  <div>
+                    <strong>
+                      {hasContent
+                        ? "Try a question"
+                        : "Give your assistant something to answer"}
+                    </strong>
+                    <p>
+                      {hasContent
+                        ? "Check an answer before adding the widget to your site."
+                        : "Add a webpage or a single FAQ to " +
+                          site.name +
+                          " to get started."}
+                    </p>
+                  </div>
+                  <button
+                    className="primary"
+                    onClick={() => switchTab(hasContent ? 2 : 0)}
+                  >
+                    {hasContent ? "Test assistant" : "Add content"}
+                  </button>
+                </section>
                 <div className="studioStats">
                   <section>
                     <small>Assistants</small>
@@ -501,7 +526,17 @@ function Workspace() {
                   return (
                     <section key={title}>
                       <Icon size={21} />
-                      <strong>{title}</strong>
+                      <strong>
+                        {i + 1}.{" "}
+                        {
+                          [
+                            "Add content",
+                            "Pick a voice",
+                            "Test answers",
+                            "Install the widget",
+                          ][i]
+                        }
+                      </strong>
                       <p>{tips[i]}</p>
                     </section>
                   );
@@ -514,16 +549,22 @@ function Workspace() {
             <header>
               <small>{site?.name || "VOICE SOUL"}</small>
               <h1>
-                {site
-                  ? tabs[tab] + (tab === 4 ? " & limits" : " Studio")
-                  : "Create an assistant"}
+                {site && cloneMode
+                  ? "Clone my voice"
+                  : site
+                    ? tabs[tab] + (tab === 4 ? " & limits" : " Studio")
+                    : "Create an assistant"}
               </h1>
               <p>
-                {site
-                  ? tips[tab]
-                  : cloneMode
-                    ? "Name your assistant first. Next, you’ll record your voice."
-                    : "Start with a name. You can add knowledge and choose a voice next."}
+                {site && cloneMode
+                  ? "Record your own voice, review the clip and choose whether to use it for " +
+                    site.name +
+                    "."
+                  : site
+                    ? tips[tab]
+                    : cloneMode
+                      ? "First, name the assistant that will use your voice. You can record next and add website content later."
+                      : "Start with a name. You can add knowledge and choose a voice next."}
               </p>
             </header>
             <div className="feedback" role="status">
@@ -555,10 +596,38 @@ function Workspace() {
                       placeholder="North support"
                     />
                   </label>
-                  <button className="primary">Create assistant</button>
+                  <button className="primary">
+                    {cloneMode
+                      ? "Create assistant and continue"
+                      : "Create assistant"}
+                  </button>
                 </form>
               ) : (
                 <>
+                  {!cloneMode && tab < 4 && (
+                    <div
+                      className="setupPath"
+                      role="group"
+                      aria-label="Assistant setup"
+                    >
+                      {[
+                        "Add content",
+                        "Pick a voice",
+                        "Test answers",
+                        "Install widget",
+                      ].map((label, i) => (
+                        <button
+                          type="button"
+                          key={label}
+                          aria-current={tab === i ? "step" : undefined}
+                          onClick={() => switchTab(i)}
+                        >
+                          <span>{i + 1}</span>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {tab === 0 && (
                     <>
                       <form onSubmit={add}>
@@ -642,6 +711,16 @@ function Workspace() {
                         )}
                         <button className="primary">Add source</button>
                       </form>
+                      {hasContent && (
+                        <div className="row">
+                          <button onClick={() => switchTab(1)}>
+                            Choose a voice
+                          </button>
+                          <button onClick={() => switchTab(2)}>
+                            Test with the default voice
+                          </button>
+                        </div>
+                      )}
                       <h2>Sources · {site.sources.length}</h2>
                       {!site.sources.length && (
                         <p>
@@ -731,6 +810,9 @@ function Workspace() {
                   {tab === 1 && (
                     <Voice
                       cloneMode={cloneMode}
+                      changeMode={(active) => switchTab(1, active)}
+                      next={() => switchTab(hasContent ? 2 : 0)}
+                      hasContent={!!hasContent}
                       site={site}
                       data={data}
                       send={send}
@@ -832,6 +914,9 @@ function sameSettings<T extends object>(current: T, saved: T) {
 
 function Voice({
   cloneMode,
+  changeMode,
+  hasContent,
+  next,
   send,
   site,
   data,
@@ -841,6 +926,9 @@ function Voice({
   site: Site;
   data: Dashboard;
   cloneMode: boolean;
+  changeMode: (active: boolean) => void;
+  hasContent: boolean;
+  next: () => void;
   send: (
     url: string,
     body: object,
@@ -854,7 +942,7 @@ function Voice({
 }) {
   const [p, set] = useState<Profile>(
     site.profile || {
-      name: site.name,
+      name: site.name.slice(0, 80),
       description: "",
       speaker: data.voices[site.voice]
         ? site.voice
@@ -877,134 +965,150 @@ function Voice({
   const dirty = !sameSettings(p, site.profile || initial.current);
   return (
     <>
-      <form
-        style={cloneMode ? { order: 1 } : undefined}
-        onSubmit={(e) => {
-          e.preventDefault();
-          save(p);
-        }}
-      >
-        <small>
-          SARVAM · {isCustom ? "CUSTOM VOICE" : "BULBUL V4 FLASH"} ·{" "}
-          {data.available ? "Configured" : "Offline"}
-        </small>
-        <Dropdown
-          label="Reuse a brand profile"
-          placeholder={
-            data.assistants.some((s) => s.profile && s.id !== site.id)
-              ? "Copy from another assistant"
-              : "No other profiles yet"
-          }
-          value=""
-          onChange={(id) => {
-            const profile = data.assistants.find((s) => s.id === id)?.profile;
-            if (profile) set(profile);
+      {!cloneMode && (
+        <button type="button" onClick={() => changeMode(true)}>
+          <AudioLines size={17} />
+          Clone my voice
+        </button>
+      )}
+      {!cloneMode && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            save(p);
           }}
-          options={data.assistants
-            .filter((s) => s.profile && s.id !== site.id)
-            .map((s) => ({
-              value: s.id,
-              label: s.profile!.name + " · " + s.name,
-            }))}
-        />
-        <label>
-          Profile name
-          <input
-            required
-            value={p.name}
-            maxLength={80}
-            onChange={(e) => set({ ...p, name: e.target.value })}
+        >
+          <small>
+            SARVAM · {isCustom ? "CUSTOM VOICE" : "BULBUL V4 FLASH"} ·{" "}
+            {data.available ? "Configured" : "Offline"}
+          </small>
+          <Dropdown
+            label="Reuse a brand profile"
+            placeholder={
+              data.assistants.some((s) => s.profile && s.id !== site.id)
+                ? "Copy from another assistant"
+                : "No other profiles yet"
+            }
+            value=""
+            onChange={(id) => {
+              const profile = data.assistants.find((s) => s.id === id)?.profile;
+              if (profile) set(profile);
+            }}
+            options={data.assistants
+              .filter((s) => s.profile && s.id !== site.id)
+              .map((s) => ({
+                value: s.id,
+                label: s.profile!.name + " · " + s.name,
+              }))}
           />
-        </label>
-        <label>
-          Description
-          <input
-            value={p.description}
-            maxLength={300}
-            onChange={(e) => set({ ...p, description: e.target.value })}
+          <label>
+            Profile name
+            <input
+              required
+              value={p.name}
+              maxLength={80}
+              onChange={(e) => set({ ...p, name: e.target.value })}
+            />
+          </label>
+          <label>
+            Description
+            <input
+              value={p.description}
+              maxLength={300}
+              onChange={(e) => set({ ...p, description: e.target.value })}
+            />
+          </label>
+          <Dropdown
+            label="Voice and language"
+            value={p.speaker}
+            onChange={(speaker) => set({ ...p, speaker })}
+            options={[
+              ...Object.entries(custom)
+                .filter(([, v]) => !v.revoked)
+                .map(([value, v]) => ({
+                  value,
+                  label: v.name,
+                  description: "Custom voice",
+                  icon: <AudioLines size={17} aria-hidden />,
+                })),
+              ...Object.entries(data.voices).map(([id, lang]) =>
+                voiceChoice(id, language(lang)),
+              ),
+            ]}
           />
-        </label>
-        <Dropdown
-          label="Voice and language"
-          value={p.speaker}
-          onChange={(speaker) => set({ ...p, speaker })}
-          options={[
-            ...Object.entries(custom)
-              .filter(([, v]) => !v.revoked)
-              .map(([value, v]) => ({
-                value,
-                label: v.name,
-                description: "Custom voice",
-                icon: <AudioLines size={17} aria-hidden />,
-              })),
-            ...Object.entries(data.voices).map(([id, lang]) =>
-              voiceChoice(id, language(lang)),
-            ),
-          ]}
-        />
-        <details className="voiceGallery">
-          <summary>Browse preset voices</summary>
-          <div>
-            {Object.entries(data.voices).map(([speaker, lang]) => {
-              const option = voiceChoice(speaker, language(lang));
-              return (
-                <button
-                  type="button"
-                  key={speaker}
-                  aria-pressed={speaker === p.speaker}
-                  onClick={() => {
-                    set({ ...p, speaker });
-                    type(undefined);
-                  }}
-                >
-                  {option.icon}
-                  <span>
-                    {option.label}
-                    <span>{option.description}</span>
-                  </span>
-                </button>
-              );
-            })}
+          <details className="voiceGallery">
+            <summary>Browse preset voices</summary>
+            <div>
+              {Object.entries(data.voices).map(([speaker, lang]) => {
+                const option = voiceChoice(speaker, language(lang));
+                return (
+                  <button
+                    type="button"
+                    key={speaker}
+                    aria-pressed={speaker === p.speaker}
+                    onClick={() => {
+                      set({ ...p, speaker });
+                      type(undefined);
+                    }}
+                  >
+                    {option.icon}
+                    <span>
+                      {option.label}
+                      <span>{option.description}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </details>
+          <p>
+            {isCustom
+              ? "This voice speaks all enabled languages. Save the profile to apply it."
+              : "Other languages use their own matched voices. Set the conversation language in Agent Studio."}
+          </p>
+          <label>
+            Speed · {p.pace.toFixed(2)}×
+            <input
+              type="range"
+              min=".8"
+              max="1.4"
+              step=".05"
+              value={p.pace}
+              onChange={(e) => set({ ...p, pace: Number(e.target.value) })}
+            />
+          </label>
+          <label>
+            Sample in {language(previewLanguage)}
+            <textarea
+              value={sampleText}
+              maxLength={450}
+              onChange={(e) => type(e.target.value)}
+            />
+          </label>
+          <div className={dirty ? "row saveStrip" : "row"}>
+            {dirty && <span>Unsaved changes</span>}
+            <button
+              type="button"
+              disabled={!data.available || !sampleText.trim() || !p.name.trim()}
+              onClick={() => preview({ ...p, sample: sampleText })}
+            >
+              <Play size={15} />
+              Preview
+            </button>
+            <button className="primary">Save profile</button>
           </div>
-        </details>
-        <p>
-          {isCustom
-            ? "This voice speaks all enabled languages. Save the profile to apply it."
-            : "Other languages use their own matched voices. Set the conversation language in Agent Studio."}
-        </p>
-        <label>
-          Speed · {p.pace.toFixed(2)}×
-          <input
-            type="range"
-            min=".8"
-            max="1.4"
-            step=".05"
-            value={p.pace}
-            onChange={(e) => set({ ...p, pace: Number(e.target.value) })}
-          />
-        </label>
-        <label>
-          Sample in {language(previewLanguage)}
-          <textarea
-            value={sampleText}
-            maxLength={450}
-            onChange={(e) => type(e.target.value)}
-          />
-        </label>
-        <div className={dirty ? "row saveStrip" : "row"}>
-          {dirty && <span>Unsaved changes</span>}
-          <button
-            type="button"
-            disabled={!data.available || !sampleText.trim() || !p.name.trim()}
-            onClick={() => preview({ ...p, sample: sampleText })}
-          >
-            <Play size={15} />
-            Preview
-          </button>
-          <button className="primary">Save profile</button>
-        </div>
-      </form>
+        </form>
+      )}
       <CustomVoices
+        key={cloneMode ? "enroll" : "catalog"}
+        active={cloneMode}
+        cancel={() => changeMode(false)}
+        assistant={site.name}
+        applied={site.voice}
+        preview={() => preview({ ...p, sample: sampleText })}
+        apply={() => save(p)}
+        next={next}
+        hasContent={hasContent}
         catalog={custom}
         available={data.available}
         languages={Object.fromEntries(
@@ -1018,9 +1122,16 @@ function Voice({
             endpoint,
             form,
             "POST",
-            "Voice created. Preview it and save the profile to apply it.",
+            "Voice created.",
           );
-          if (result?.speaker) set({ ...p, speaker: result.speaker });
+          if (result?.speaker) {
+            type(undefined);
+            set({
+              ...p,
+              name: (p.name.trim() || site.name).slice(0, 80),
+              speaker: result.speaker,
+            });
+          }
           return result?.speaker;
         }}
         remove={async (id) => {

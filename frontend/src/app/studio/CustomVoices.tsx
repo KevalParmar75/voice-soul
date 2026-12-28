@@ -1,3 +1,4 @@
+import { LANGUAGES } from "@/components/LanguagesSection";
 import { Dropdown } from "@/components/Dropdown";
 import { useEffect, useRef, useState } from "react";
 import { AudioLines, Trash2 } from "lucide-react";
@@ -7,6 +8,14 @@ export type CustomCatalog = Record<
   { name: string; language: string; revoked: boolean }
 >;
 type Props = {
+  active: boolean;
+  cancel: () => void;
+  assistant: string;
+  applied: string;
+  preview: () => void;
+  apply: () => void;
+  next: () => void;
+  hasContent: boolean;
   catalog: CustomCatalog;
   available: boolean;
   languages: Record<string, string>;
@@ -47,6 +56,14 @@ async function toWav(blob: Blob) {
 }
 
 export function CustomVoices({
+  active,
+  cancel,
+  assistant,
+  applied,
+  preview,
+  apply,
+  next,
+  hasContent,
   catalog,
   available,
   languages,
@@ -129,6 +146,286 @@ export function CustomVoices({
     }
   }
 
+  const [name, setName] = useState("");
+  const [language, setLanguage] = useState("en-IN");
+  const [created, setCreated] = useState("");
+  const [expires, setExpires] = useState(0);
+  const [remaining, setRemaining] = useState(0);
+  const [consent, setConsent] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const step = created ? 4 : clip ? 3 : phrase ? 2 : 1;
+  useEffect(() => {
+    if (active) heading.current?.focus();
+  }, [step, active]);
+  useEffect(() => {
+    if (!expires || created) return;
+    const timer = setInterval(() => {
+      const left = Math.max(0, Math.ceil((expires - Date.now()) / 1000));
+      setRemaining(left);
+      if (!left) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [expires, created]);
+
+  function resetClip() {
+    setClip(undefined);
+    setConsent(false);
+    warn("");
+  }
+  async function getPhrase() {
+    const words = await challenge();
+    if (!words) return;
+    resetClip();
+    setPhrase(words);
+    setRemaining(600);
+    setExpires(Date.now() + 600000);
+  }
+  const recording = seconds !== undefined;
+  const appliedHere = created && created === applied;
+  const example = LANGUAGES.find((item) => item.code === language)?.greeting;
+  if (active)
+    return (
+      <section className="customVoices cloneGuide">
+        <div>
+          {available && <small>STEP {step} OF 4</small>}
+          <h2 ref={heading} tabIndex={-1}>
+            {
+              [
+                "Name your voice",
+                "Read both parts in one take",
+                "Check your recording",
+                appliedHere ? "Your voice is active" : "Your voice is ready",
+              ][step - 1]
+            }
+          </h2>
+        </div>
+        {!available ? (
+          <p>
+            Voice cloning is unavailable. Ask the site operator to connect
+            Sarvam, or choose a preset voice.
+          </p>
+        ) : created ? (
+          <>
+            <p role="status">
+              {appliedHere
+                ? assistant + " now uses " + name + "."
+                : name +
+                  " is saved in your workspace. Preview it, then apply it to " +
+                  assistant +
+                  " so visitors hear it."}
+            </p>
+            {appliedHere && (
+              <p>
+                {hasContent
+                  ? "Ask a question to hear your assistant reply."
+                  : "Add a website or FAQ so your assistant knows what to say."}
+              </p>
+            )}
+            <div className="row">
+              <button onClick={preview}>Preview voice</button>
+              {appliedHere ? (
+                <button className="primary" onClick={next}>
+                  {hasContent ? "Test assistant" : "Add content"}
+                </button>
+              ) : (
+                <button className="primary" onClick={apply}>
+                  Use voice for {assistant}
+                </button>
+              )}
+            </div>
+          </>
+        ) : !phrase ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void getPhrase();
+            }}
+          >
+            <p>
+              Find a quiet place and use only your own voice. You’ll read a
+              short English consent phrase, then speak in your chosen language.
+              The recording stops after 14 seconds.
+            </p>
+            <label>
+              Voice name
+              <input
+                required
+                maxLength={80}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="My support voice"
+              />
+            </label>
+            <Dropdown
+              label="Recording language"
+              value={language}
+              onChange={setLanguage}
+              options={Object.entries(languages).map(([value, label]) => ({
+                value,
+                label,
+              }))}
+            />
+            <p>
+              This is the language you’ll speak after the English phrase. Your
+              assistant can still answer in other enabled languages.
+            </p>
+            <button disabled={!name.trim()} className="primary">
+              Show my reading script
+            </button>
+          </form>
+        ) : !remaining && !recording ? (
+          <>
+            <p role="alert">
+              Your phrase expired. Get a new one and record again. Your voice
+              name and language are saved for this attempt.
+            </p>
+            <button className="primary" onClick={getPhrase}>
+              Get a new phrase
+            </button>
+          </>
+        ) : !clip ? (
+          <>
+            <p>
+              Start recording, allow microphone access and wait for the timer.
+              Begin with the first word shown below.
+            </p>
+            <div className="readScript">
+              <strong>
+                1. Read exactly in English, including the last four words
+              </strong>
+              <blockquote lang="en">{phrase}</blockquote>
+              <strong>
+                2. Keep speaking in {languages[language]} until the timer ends
+              </strong>
+              <p>
+                Try this greeting, then describe your website in your own words.
+              </p>
+              <blockquote lang={language}>{example}</blockquote>
+            </div>
+            {recording ? (
+              <>
+                <strong role="status">Recording · {14 - seconds}s left</strong>
+                <progress
+                  aria-label="Recording duration"
+                  max={14}
+                  value={seconds}
+                />
+                <button disabled={seconds < 11} onClick={() => stop.current()}>
+                  Stop recording
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="row">
+                  <button
+                    className="primary"
+                    disabled={waiting}
+                    onClick={record}
+                  >
+                    <AudioLines size={17} />
+                    {waiting
+                      ? "Preparing microphone or audio…"
+                      : "Start recording"}
+                  </button>
+                  <span>
+                    Phrase valid for {Math.floor(remaining / 60)}:
+                    {String(remaining % 60).padStart(2, "0")}
+                  </span>
+                </div>
+                <details>
+                  <summary>Upload a WAV file instead</summary>
+                  <label>
+                    Include both parts above in one 10–15 second recording. Use
+                    mono 16-bit PCM WAV, 16–48 kHz, up to 1.5 MB.
+                    <input
+                      disabled={waiting}
+                      type="file"
+                      accept=".wav,audio/wav"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        if (f.size > 1500000) {
+                          warn("Choose a WAV under 1.5 MB.");
+                          e.target.value = "";
+                          return;
+                        }
+                        resetClip();
+                        setClip(f);
+                      }}
+                    />
+                  </label>
+                </details>
+                <button
+                  disabled={waiting}
+                  onClick={() => {
+                    setPhrase("");
+                    setExpires(0);
+                    warn("");
+                  }}
+                >
+                  Edit name or language
+                </button>
+              </>
+            )}
+          </>
+        ) : (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!consent) return;
+              const form = new FormData();
+              form.set("file", clip);
+              form.set("name", name.trim());
+              form.set("language", language);
+              form.set("consent", "true");
+              const key = await enroll(form);
+              resetClip();
+              setExpires(0);
+              setPhrase("");
+              if (key) setCreated(key);
+              else
+                warn(
+                  "Check the error above. When ready, request a new script and record again.",
+                );
+            }}
+          >
+            <p>
+              Listen for a clear voice and check that the very first words match
+              this phrase.
+            </p>
+            <blockquote lang="en">{phrase}</blockquote>
+            {url && <audio aria-label="Your recording" controls src={url} />}
+            <button type="button" onClick={resetClip}>
+              Record again
+            </button>
+            <p>
+              Sarvam checks the phrase and stores a voice reference. Voice Soul
+              keeps the voice ID and consent record. You can delete the voice
+              under Your voices.
+            </p>
+            <label className="check">
+              <input
+                type="checkbox"
+                required
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+              />
+              I am the only speaker, own this recording and authorize cloning my
+              voice for this workspace and its public assistants.
+            </label>
+            <button className="primary" disabled={!consent}>
+              Verify and create voice
+            </button>
+          </form>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <button disabled={waiting || recording} onClick={cancel}>
+          {created || !available ? "Back to voice settings" : "Cancel"}
+        </button>
+      </section>
+    );
+  if (!Object.keys(catalog).length) return null;
+
   return (
     <section className="customVoices">
       <small>SARVAM · INSTANT VOICE CLONING</small>
@@ -161,136 +458,6 @@ export function CustomVoices({
           </button>
         </div>
       ))}
-      <p>
-        Record only your own voice in a quiet room. Sarvam transcribes your
-        consent and stores the reference for synthesis. Voice Soul saves the
-        voice ID and consent record. Deleting the voice removes it from Sarvam.
-      </p>
-      {!available ? (
-        <p>Configure Sarvam to enroll a voice.</p>
-      ) : !phrase ? (
-        <button
-          type="button"
-          onClick={async () => {
-            setPhrase((await challenge()) || "");
-            warn("");
-          }}
-        >
-          <AudioLines size={17} />
-          Create a custom voice
-        </button>
-      ) : (
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!clip) return;
-            const form = new FormData(e.currentTarget);
-            form.set("file", clip);
-            await enroll(form);
-            setClip(undefined);
-            setPhrase("");
-            warn("");
-          }}
-        >
-          <label>
-            Voice name
-            <input
-              required
-              name="name"
-              maxLength={80}
-              placeholder="My support voice"
-            />
-          </label>
-          <Dropdown
-            label="Recording language"
-            name="language"
-            defaultValue="en-IN"
-            options={Object.entries(languages).map(([value, label]) => ({
-              value,
-              label,
-            }))}
-          />
-          <p>
-            Start with these exact words in English. Then speak naturally in
-            your chosen language for the rest of the clip. This phrase expires
-            in ten minutes.
-          </p>
-          <blockquote>{phrase}</blockquote>
-          <div className="row">
-            {seconds === undefined ? (
-              <button disabled={waiting} type="button" onClick={record}>
-                {clip ? "Record again" : "Record 14 seconds"}
-              </button>
-            ) : (
-              <>
-                <progress
-                  aria-label="Recording duration"
-                  max={14}
-                  value={seconds}
-                />
-                <button
-                  type="button"
-                  disabled={seconds < 11}
-                  onClick={() => stop.current()}
-                >
-                  Stop · {seconds}s
-                </button>
-              </>
-            )}
-          </div>
-          <label>
-            Or choose a recording with this phrase · 10–15 seconds, mono 16-bit
-            PCM WAV, 16–48 kHz
-            <input
-              disabled={waiting || seconds !== undefined}
-              type="file"
-              accept=".wav,audio/wav"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (f && f.size > 1500000) {
-                  warn("Choose a WAV under 1.5 MB.");
-                  setClip(undefined);
-                } else {
-                  warn("");
-                  setClip(f);
-                }
-              }}
-            />
-          </label>
-          {error && <p role="alert">{error}</p>}
-          {url && <audio controls src={url} />}
-          <label className="check">
-            <input
-              key={url}
-              type="checkbox"
-              required
-              name="consent"
-              value="true"
-            />
-            I am the only speaker, own this recording and authorize cloning my
-            voice for this workspace and its public assistants.
-          </label>
-          <div className="row">
-            <button
-              className="primary"
-              disabled={!clip || waiting || seconds !== undefined}
-            >
-              Verify and create voice
-            </button>
-            <button
-              type="button"
-              disabled={waiting || seconds !== undefined}
-              onClick={() => {
-                setPhrase("");
-                setClip(undefined);
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
     </section>
   );
 }

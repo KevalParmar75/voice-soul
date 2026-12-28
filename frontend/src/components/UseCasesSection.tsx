@@ -27,8 +27,16 @@ export function UseCasesSection() {
             <button key={item.kind} id={`case-tab-${i}`} role="tab" aria-selected={active === i} aria-controls="case-detail" tabIndex={active === i ? 0 : -1}
               onClick={() => setActive(i)}
               onKeyDown={(event) => {
-                const next = event.key === "ArrowDown" || event.key === "ArrowRight" ? (i + 1) % cases.length : event.key === "ArrowUp" || event.key === "ArrowLeft" ? (i + cases.length - 1) % cases.length : -1;
-                if (next >= 0) { event.preventDefault(); setActive(next); document.getElementById(`case-tab-${next}`)?.focus(); }
+                const columns = matchMedia("(max-width: 620px)").matches ? 2 : 1;
+                const offsets: Record<string, number> = {
+                  ArrowDown: columns, ArrowUp: -columns, ArrowRight: 1, ArrowLeft: -1,
+                };
+                const offset = offsets[event.key];
+                if (!offset) return;
+                event.preventDefault();
+                const next = (i + offset + cases.length) % cases.length;
+                setActive(next);
+                document.getElementById(`case-tab-${next}`)?.focus();
               }}>
               <span>{item.kind}</span><strong>{item.name}</strong><span aria-hidden>{active === i ? "−" : "+"}</span>
             </button>

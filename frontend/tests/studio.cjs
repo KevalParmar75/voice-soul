@@ -71,8 +71,10 @@ assert(api && token);
     await page.keyboard.press("Enter");
     await page.getByText("English · Simran", { exact: true }).first().waitFor();
     if (process.env.TEST_CLONE_UI === "1") {
-      await click("Create a custom voice");
-      await page.locator(".customVoices blockquote").waitFor();
+      await click("Clone my voice");
+      await page.getByLabel("Voice name").fill("My test voice");
+      await click("Show my reading script");
+      await page.locator(".customVoices blockquote").first().waitFor();
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 850 });
         assert(
@@ -81,21 +83,23 @@ assert(api && token);
           ),
         );
       }
-      await page.getByLabel("Voice name").fill("My test voice");
+      await page.getByText("Upload a WAV file instead").click();
       const submit = page.getByRole("button", {
         name: "Verify and create voice",
       });
-      assert(await submit.isDisabled());
+      assert.equal(await submit.count(), 0);
       await page.locator(".customVoices input[type=file]").setInputFiles({
         name: "sample.wav",
         mimeType: "audio/wav",
         buffer: Buffer.from("invalid"),
       });
+      assert(await submit.isDisabled());
       await page.locator(".customVoices input[type=checkbox]").check();
       await submit.click();
       await page
         .getByText(/Use a 10.*second mono|Sarvam is not configured/)
         .waitFor();
+      await click("Cancel");
       await page.setViewportSize({ width: 1280, height: 850 });
     }
     await click("Save profile");
@@ -126,6 +130,41 @@ assert(api && token);
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       );
+    }
+    if (process.env.TEST_CLONE_UI === "1") {
+      // Simulate successful enrollment without sending recordings to a provider.
+      let profile;
+      await page.route("**/api/studio/voices", (route) =>
+        route.fulfill({ json: { speaker: "custom-test" } }),
+      );
+      await page.route("**/api/studio/*/profile", (route) => {
+        profile = route.request().postDataJSON();
+        return route.fulfill({ json: profile });
+      });
+      await page.route("**/api/studio", async (route) => {
+        const response = await route.fetch({ url: api + "/api/studio" });
+        const data = await response.json();
+        data.available = true;
+        data.custom["custom-test"] = { name: "North voice", language: "en-IN" };
+        if (profile) Object.assign(data.assistants[0], { profile, voice: profile.speaker });
+        await route.fulfill({ response, json: data });
+      });
+      await click("Overview");
+      await click("Clone my voice");
+      await page.getByLabel("Voice name").fill("North voice");
+      await click("Show my reading script");
+      await page.getByText("Upload a WAV file instead").click();
+      await page.locator(".customVoices input[type=file]").setInputFiles({
+        name: "sample.wav", mimeType: "audio/wav", buffer: Buffer.from("fixture"),
+      });
+      await page.locator(".customVoices input[type=checkbox]").check();
+      await click("Verify and create voice");
+      assert.equal(profile, undefined);
+      await click("Use voice for North");
+      await page.getByText("Your voice is active").waitFor();
+      assert.equal(profile.speaker, "custom-test");
+      await click("Test assistant");
+      await page.getByText("Test saved assistant").waitFor();
     }
     await page.setContent(snippet);
     await page.locator("#svw-fab").click();
