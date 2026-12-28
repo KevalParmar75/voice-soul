@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="134" height="40" viewBox="0 0 134 40">
+  <rect x="2" y="1" width="130" height="38" rx="12" fill="#ffeadb"/>
+  <path transform="translate(16 12)" d="M4 2l10 6-10 6Z" stroke="#963e0d" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+  <text x="41" y="25" font-family="Arial, sans-serif" font-size="14" font-weight="bold" fill="#963e0d">Watch on X</text>
+</svg>

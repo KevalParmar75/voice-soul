@@ -1,6 +1,13 @@
-# Voice Soul
+<h1 align="center">
+  <img src="docs/header/voice-soul.svg" width="340" alt="Voice Soul">
+</h1>
 
-[**Watch the demo on X**](https://x.com/keval277/status/2136747532357390475?AN=71ZWFryRnEyXyHdjQSc&s=20) · [Try the live demo](https://voicesoul.runs-on.dev/demo) · [Open Voice Soul](https://voicesoul.runs-on.dev/) · [Local setup](#local-setup)
+<p align="center">
+  <a href="https://voicesoul.runs-on.dev/"><img src="docs/header/open.svg" alt="Open Voice Soul"></a>
+  <a href="https://voicesoul.runs-on.dev/demo"><img src="docs/header/live.svg" alt="Try live demo"></a>
+  <a href="https://x.com/keval277/status/2137540749642371269?Ow=F0yrBGqiagx4kZ36L3E&amp;s=20"><img src="docs/header/video.svg" alt="Watch on X"></a>
+  <a href="#local-setup"><img src="docs/header/setup.svg" alt="Local setup"></a>
+</p>
 
 Voice Soul turns your website, documents and FAQs into a voice assistant you can embed with one script tag. Visitors can speak or type in **11 languages**. The assistant searches your content, answers in the visitor’s language and links to supporting sources when available.
 

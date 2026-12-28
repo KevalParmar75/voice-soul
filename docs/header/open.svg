@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="166" height="40" viewBox="0 0 166 40">
+  <rect x="2" y="1" width="162" height="38" rx="12" fill="#3935ce"/>
+  <path transform="translate(16 12)" d="M2 8h1m3-4v8m4-11v14m4-10v6" stroke="white" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+  <text x="41" y="25" font-family="Arial, sans-serif" font-size="14" font-weight="bold" fill="white">Open Voice Soul</text>
+</svg>
