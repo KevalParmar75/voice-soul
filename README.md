@@ -19,6 +19,44 @@ Built by **Keval Parmar** for the **Sarvam AI Year-End Hackathon (Open Initiativ
 
 **Try a customer question.** Open the [PayFlow India demo](https://voicesoul.runs-on.dev/demo), launch the widget and ask **“How long do settlements take?”** Try the same question in Hindi, **“पैसे मेरे खाते में कब आएँगे?”** You can type without granting microphone access.
 
+## Architecture
+
+Site owners use Studio or Quick Builder to prepare an assistant. When a visitor asks a question, the API searches that assistant’s enabled sources and returns a written answer with optional audio.
+
+```mermaid
+flowchart TD
+    owner["Site owner"] --> builder["Studio and Quick Builder<br/>Next.js on Vercel"]
+    visitor["Visitor"] --> client["Homepage mic or embedded widget<br/>Served by Vercel"]
+
+    builder -->|URLs, files, FAQs and settings| index
+    client -->|Audio or text| ask
+
+    subgraph render["Render · FastAPI"]
+        index["Authenticate owner<br/>Process and index content"]
+        ask["Resolve assistant<br/>Handle question"]
+        search["Search enabled sources<br/>BM25 and optional vector search"]
+        reply["Assemble reply<br/>Text, citations and optional audio"]
+        ask --> search
+        search -->|Retrieved evidence| reply
+    end
+
+    index -->|Save sources and settings| db[("Supabase · PostgreSQL<br/>Assistant data and pgvector")]
+    db -->|Assistant content| search
+    search -.->|Optional| embed["Multilingual embedding service"]
+    ask <-->|Transcription, translation and scope checks| speech["Sarvam AI<br/>Saaras, Mayura and Prism"]
+    reply <-->|Grounded answer and speech| models["Sarvam AI<br/>Conversation model and voice synthesis"]
+    reply -->|Response| client
+
+    classDef app fill:#eeedff,stroke:#6258cf,color:#241e62
+    classDef service fill:#fff1e5,stroke:#da7532,color:#70320a
+    classDef storage fill:#e2f7ef,stroke:#258468,color:#104c3d
+    class builder,client,index,ask,search,reply app
+    class speech,models,embed service
+    class db storage
+```
+
+Only the backend connects to Supabase and calls the AI providers. [Semantic search](#optional-semantic-search) is optional. Keyword search works without an embedding service.
+
 ## Local setup
 
 Install Git, Python 3.11 or later, Node.js 20 or later and npm. Start with the built-in demo using local JSON storage. You can test typed questions and retrieval without API keys. Live speech, translation, generated answers, voice cloning and Document AI require a Sarvam API key and access to the corresponding services.
