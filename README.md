@@ -15,7 +15,9 @@ Built by **Keval Parmar** for the **Sarvam AI Year-End Hackathon (Open Initiativ
 
 ## Try it in a minute
 
-Open the [PayFlow India demo](https://voicesoul.runs-on.dev/demo), launch the widget and ask **“How long do settlements take?”** Try the same question in Hindi, **“पैसे मेरे खाते में कब आएँगे?”** You can type without granting microphone access.
+**Get a walkthrough.** Tap the mic on the [Voice Soul homepage](https://voicesoul.runs-on.dev/) and ask "How do I clone my voice?" Follow up with "What do I do next?" The guide covers all eight [application routes](#application-routes). It explains the steps while you make the changes in Studio.
+
+**Try a customer question.** Open the [PayFlow India demo](https://voicesoul.runs-on.dev/demo), launch the widget and ask **“How long do settlements take?”** Try the same question in Hindi, **“पैसे मेरे खाते में कब आएँगे?”** You can type without granting microphone access.
 
 ## Local setup
 
@@ -70,7 +72,7 @@ Use [Quick Builder](https://voicesoul.runs-on.dev/builder) for a first widget. C
 
 | Studio | What to do |
 | --- | --- |
-| Content | Add a public URL, enter FAQs or upload a PDF, DOCX, TXT, Markdown or CSV file. Review indexed pages and exclude, disable or re-index sources as needed. |
+| Content | Add a public URL, enter FAQs or upload a PDF, DOCX, TXT, Markdown or CSV file. Select a saved website or text source to restore its fields. **Save changes** updates it in place. Choose **Add another source** for a blank form. Quick Builder imports are read-only snapshots. |
 | Voice Identity | Choose a preset, adjust speed and preview the voice. You can also [enroll your own voice](docs/STUDIO.md#custom-voices) with a spoken consent phrase and a 10–15 second recording. |
 | Agent | Set the greeting, languages, personality and fallback behavior. Save, then ask a question whose answer is in your sources. |
 | Widget | Customize the launcher, theme, position and microphone settings. Check the live preview, save and copy the embed. |
@@ -139,7 +141,13 @@ Enabling this sends indexed text and visitor questions to the embedding provider
 2. The backend detects the language, checks for prompt injection and runs Mayura translation alongside Prism intent and scope checks.
 3. BM25 searches the assistant’s enabled content. When configured, pgvector adds semantically similar passages. On a multilingual miss, Sarvam can select relevant records from the same assistant.
 4. The conversation model receives the retrieved evidence, recent conversation and agent preferences. If evidence is insufficient, the assistant can abstain and offer contact details.
-5. The widget displays the answer and available citations. Bulbul or a saved custom voice reads it aloud. Text remains available if synthesis fails.
+5. The widget displays the answer and available citations. Bulbul or a saved custom voice reads it aloud. For longer replies, the backend splits the text at sentence or word boundaries where possible and joins the audio into one WAV file for playback. Text remains available if synthesis fails.
+
+### Conversation privacy
+
+The homepage mic and embedded widget keep up to six recent messages in page memory and send them with follow-up questions. Voice Soul clears the conversation when you sign out, switch accounts or leave the page. Closing the widget also clears its messages and stops playback.
+
+If your own website switches users without reloading the page, connect the [widget reset event](docs/STUDIO.md#conversation-privacy) to your account changes so the next visitor starts a fresh conversation.
 
 ## Sarvam AI Stack
 
@@ -149,7 +157,7 @@ Enabling this sends indexed text and visitor questions to the embedding provider
 | Cross-lingual Translation | `mayura:v1` (`POST /translate`, `mode="modern-colloquial"`) | Translates non-English queries to `en-IN` in parallel with Prism triage to boost retrieval against English websites. |
 | System-1 Triage & Guardrail | `sarvam-prism` (`POST /v2/systemone`) | Fast scope check, intent classification (`info`, `pricing`, `contact`, `support`, `off_topic`), and human-escalation detection (`needs_human`). |
 | Page Structuring | `sarvam-105b` (`POST /v2/chat/completions`) | Normalizes each crawled page or Document AI output into deduplicated JSON (`title`, `category`, `summary`, `key_points`, `keywords`, `faqs`). |
-| Voice Q&A Generation | `sarvam-105b-conversations` (`POST /v2/chat/completions`) | Generates 1–3 spoken-friendly sentences using XML-delimited evidence, multi-turn history, and strict `[ABSTAIN]` protocol. |
+| Voice Q&A Generation | `sarvam-105b-conversations` (`POST /v2/chat/completions`) | Uses retrieved evidence and recent messages. Regular answers target 1 to 3 sentences. Homepage walkthroughs can use up to six short steps. The model is instructed to return `[ABSTAIN]` when evidence is insufficient. |
 | Text-to-Speech (TTS) | `bulbul:v4-flash` (`POST /text-to-speech`) | Synthesizes base64 WAV audio using language-matched speakers (`multilingual.resolve_speaker`). |
 | Document Parsing | Document AI (`POST /doc-ai/v1/job/parse`) | Asynchronous PDF/image parsing polled via `/status` and `/results` for Builder uploads. |
 | Custom voices | Instant Voice Cloning (`/voices/create`, `/voices/clone`, `/voices/delete/{id}`) | Creates a workspace voice, synthesizes speech and deletes the provider reference. |
@@ -178,7 +186,7 @@ Preset voices switch to a compatible speaker when the visitor changes languages.
 
 | Route | Access | Purpose |
 | --- | --- | --- |
-| `/` | Public | Voice demo, 11-language greeting preview, Gujarati conversation, use cases and installation preview. |
+| `/` | Public | Interactive voice guide to all eight pages, 11-language greeting preview, Gujarati conversation, use cases and installation preview. |
 | `/studio` | Public introduction, signed-in workspace | Overview, assistant selection, Content, Voice identity, Agent, Widget and Usage. |
 | `/builder` | Sign in to manage widgets | Quick Builder for URL or text setup, Document AI uploads, previews, embed code and handoff to Studio. |
 | `/docs` | Public | Copy-ready install guide (HTML, Next.js, React / Vite) and script tag attribute reference. |
@@ -196,6 +204,8 @@ python -m unittest discover -s tests -v
 python eval/run_eval.py --out-json eval/results.json --out-md eval/results.md
 ```
 
+The offline suite checks homepage guide retrieval and follow-ups, saved source edits, and long replies for preset and custom voices. It uses simulated speech responses to verify that the final words reach synthesis and the audio frames play in order.
+
 The database integration test requires a **disposable empty** `TEST_POSTGRES_URL` separate from `DATABASE_URL`. It skips when unset. The [offline benchmark](backend/eval/results.md) measures keyword retrieval, language detection and guardrails on 25 cases. Live model quality, voice latency and vector relevance need separate evaluation.
 
 From `frontend`, run the frontend checks.
@@ -205,6 +215,10 @@ npx tsc --noEmit
 node --check public/widget.js
 npm run build
 ```
+
+### Browser check for conversation isolation
+
+With the frontend running at `http://localhost:3000`, run `node tests/conversation.cjs` from `frontend` with `playwright-core` and its Chromium browser installed. The test uses a simulated microphone and mocked API responses. It checks that follow-ups include history and that the first request after sign-out, page reload or widget closure contains no previous messages.
 
 ## Documentation
 

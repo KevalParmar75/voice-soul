@@ -59,6 +59,17 @@ The server verifies a fresh ten-minute challenge through Saaras speech recogniti
 
 Voice Soul discards the submitted clip after processing. Sarvam stores the reference. The private voice registry (`vs_records` on Supabase or `backend/data/voices/{owner}.json` locally) contains provider IDs, display metadata, consent method, timestamps and revocation status. Keep it out of public assets, logs and source control. Only workspace-local handles reach the browser. Voices persist across assistant deletion for reuse. Delete them separately from Your voices. Deletion disables synthesis, resets affected assistants to presets and [removes the provider voice](https://docs.sarvam.ai/api-reference/voice-cloning/delete-voice). Retry any pending deletion. After an ambiguous creation timeout check Sarvam for orphaned references before retrying. Existing exported audio cannot be recalled.
 
+## Conversation privacy
+
+The homepage and embedded widget keep up to six turns in page memory for follow-up questions. The browser sends that context with each request. Voice Soul clears it automatically on sign-out, account changes and page exit. Closing the widget also ends its conversation.
+
+If your site switches accounts without reloading, dispatch this event on logout and account changes. The widget cannot detect your site's sign-in state on its own.
+
+```js
+document.getElementById("sarvam-voice-widget-host")
+  ?.dispatchEvent(new Event("voicesoul:reset"));
+```
+
 ## API
 
 All Studio routes require Authorization Bearer. See /docs on the API host for complete Pydantic schemas. Unknown or unowned assistants return 404. Invalid inputs return 400 or 422, concurrent changes 409, quotas 429 and unavailable previews 502 or 503.

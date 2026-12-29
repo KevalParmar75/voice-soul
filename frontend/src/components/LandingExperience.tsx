@@ -12,7 +12,7 @@ import { StorySection } from "./StorySection";
 import { UseCasesSection } from "./UseCasesSection";
 
 export function LandingExperience() {
-  const { colorMode } = useApp();
+  const { colorMode, user } = useApp();
   const voiceStateRef = useRef<VoiceState>("idle");
   const audioLevelRef = useRef<number>(0);
 
@@ -27,6 +27,7 @@ export function LandingExperience() {
   return (
     <>
       <LandingHero
+        key={user?.id ?? "guest"}
         onVoiceStateChange={handleVoiceStateChange}
         onAudioLevelChange={handleAudioLevelChange}
         waveformSlot={

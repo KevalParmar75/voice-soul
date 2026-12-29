@@ -216,7 +216,7 @@
     greetingEl.lang = config.greeting_language;
     greetingEl.hidden = config.greeting === false;
     if (config.width) panel.style.width = Number(config.width) + "px";
-    if (config.auto_open) panel.classList.add("open");
+    if (config.auto_open) openConversation();
     if (config.launcher === "Compact") {
       fab.querySelector("span").hidden = true;
       fab.setAttribute("aria-label","Open " + config.name);
@@ -474,29 +474,48 @@
       if (err && err.name === "AbortError") {
         return;
       }
-      if (activeAbort === controller) {
-        activeAbort = null;
-      }
+      if (activeAbort !== controller) return;
+      activeAbort = null;
       setState("error", "Connection error — please try again");
       addMessage("Could not reach the voice service right now.", "bot");
     }
   }
 
-  fab.onclick = () => panel.classList.toggle("open");
-  closeBtn.onclick = () => {
+  let session = 0;
+  function openConversation() {
+    panel.classList.add("open");
+    window.addEventListener("pagehide", resetConversation);
+  }
+
+  function resetConversation() {
+    window.removeEventListener("pagehide", resetConversation);
+    session++;
     panel.classList.remove("open");
+    activeAbort?.abort();
+    activeAbort = null;
     stopActiveAudio();
-    if (recorder && recorder.state === "recording") {
-      clearMaxRecordTimer();
-      recorder.onstop = () => stopActiveStream();
-      try {
-        recorder.stop();
-      } catch (_) {
-        stopActiveStream();
-      }
-      setState("idle", "Ready · Click mic or type");
+    clearMaxRecordTimer();
+    if (recorder) {
+      recorder.onstop = recorder.ondataavailable = recorder.onerror = null;
+      if (recorder.state !== "inactive") recorder.stop();
+      recorder = null;
     }
+    stopActiveStream();
+    audioChunks = [];
+    conversationHistory = [];
+    inputEl.value = "";
+    bodyEl.replaceChildren(greetingEl);
+    selectedLang = config.default || langs[0] || "en-IN";
+    renderLangs();
+    setState("idle", "Ready");
+  }
+
+  fab.onclick = () => {
+    if (panel.classList.contains("open")) resetConversation();
+    else openConversation();
   };
+  closeBtn.onclick = resetConversation;
+  host.addEventListener("voicesoul:reset", resetConversation);
 
   inputEl.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && inputEl.value.trim()) {
@@ -552,8 +571,13 @@
 
     stopActiveAudio();
 
+    const startedIn = session;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (session !== startedIn || !host.isConnected) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       activeStream = stream;
       audioChunks = [];
 
@@ -606,6 +630,7 @@
         }
       }, MAX_RECORDING_MS);
     } catch (err) {
+      if (session !== startedIn) return;
       clearMaxRecordTimer();
       stopActiveStream();
       setState("error", "Mic permission denied — type your question instead");

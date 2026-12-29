@@ -53,7 +53,9 @@ export default function DemoSitePage() {
 
     return () => {
       script.remove();
-      document.getElementById("sarvam-voice-widget-host")?.remove();
+      const host = document.getElementById("sarvam-voice-widget-host");
+      host?.dispatchEvent(new Event("voicesoul:reset"));
+      host?.remove();
       (window as unknown as Record<string, unknown>).__SARVAM_VOICE_WIDGET_LOADED__ = false;
     };
   }, []);

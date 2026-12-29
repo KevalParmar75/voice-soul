@@ -34,7 +34,12 @@ async def lifespan(_app: FastAPI):
     try:
         if database.pool:
             for demo in (store.DEFAULT_DEMO_SITE,store.DEFAULT_VOICE_SOUL_SITE):
-                if not database.load_site(demo["id"]):
+                existing = database.load_site(demo["id"])
+                if not existing or (
+                    demo["id"] == "voice-soul" and existing.get("is_public_demo")
+                    and existing.get("owner_id") == "public"
+                    and (existing.get("meta") or {}).get("version", 0) < demo["meta"]["version"]
+                ):
                     store.save_site(demo)
         settings = semantic.config()
         if settings:
@@ -599,9 +604,14 @@ async def voice_ask(
         stage_ms["translate"] = int((time.perf_counter() - t0) * 1000)
         return res
 
+    product_help = site_id == "voice-soul"
+
     async def timed_prism() -> Dict:
         t0 = time.perf_counter()
-        res = await sarvam_client.prism_analyze(site["name"], tagline, transcript)
+        question = transcript
+        if product_help and history:
+            question += " (previous turn: " + history[-1]["content"][:240] + ")"
+        res = await sarvam_client.prism_analyze(site["name"], tagline, question)
         stage_ms["prism"] = int((time.perf_counter() - t0) * 1000)
         return res
 
@@ -635,6 +645,11 @@ async def voice_ask(
     # 4. BM25 retrieval using original + Mayura-translated English query
     t_ret = time.perf_counter()
     retrieval_query = f"{transcript} {translated_query}" if translated_query else transcript
+    if product_help and history and re.search(
+        r"\b(next|continue|that step|those steps|walk me through|guide me|what now|then what|repeat that)\b",
+        translated_query or transcript, re.I,
+    ):
+        retrieval_query += " " + " ".join(turn["content"] for turn in history[-2:])
     ret = store.retrieve_with_scores(site, retrieval_query, top_k=4)
     await semantic.augment(site, transcript, ret)
     stage_ms["retrieval"] = int((time.perf_counter() - t_ret) * 1000)
@@ -689,6 +704,7 @@ async def voice_ask(
         query=transcript,
         language_code=detected_lang,
         chunks=sections,
+        **({"product_help": True} if product_help else {}),
         faqs=faqs,
         contact=contact,
         full_site_summary=None if agent.get("grounding")=="Strict" else full_site_summary,

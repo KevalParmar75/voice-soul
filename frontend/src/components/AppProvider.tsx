@@ -213,7 +213,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  useEffect(() => {
+    document.getElementById("sarvam-voice-widget-host")?.dispatchEvent(new Event("voicesoul:reset"));
+  }, [user?.id]);
+
+  useEffect(() => {
+    function syncAccount(event: StorageEvent) {
+      if (event.key === TOKEN_STORAGE_KEY || event.key === null) window.location.reload();
+    }
+    function restore(event: PageTransitionEvent) {
+      if (event.persisted) window.location.reload();
+    }
+    window.addEventListener("storage", syncAccount);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      window.removeEventListener("storage", syncAccount);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, []);
+
   const logout = useCallback(async () => {
+    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    setToken(null);
+    setUser(null);
     if (token) {
       try {
         await fetch(`${API_URL}/api/auth/logout`, {
@@ -224,9 +246,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // ignore network errors on logout
       }
     }
-    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-    setToken(null);
-    setUser(null);
   }, [token]);
 
   const activeTheme = useMemo(() => getSarvamTheme(themeSlug), [themeSlug]);

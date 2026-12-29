@@ -54,7 +54,7 @@ export function LandingHero({
   const dark = colorMode === "dark";
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [statusText, setStatusText] = useState<string>(
-    "Tap the mic to ask about Voice Soul."
+    "Try asking, “How do I clone my voice?”"
   );
   const [errorText, setErrorText] = useState<string>("");
   const [transcript, setTranscript] = useState<string>("");
@@ -129,14 +129,17 @@ export function LandingHero({
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => {
+    function endSession() {
+      historyRef.current = [];
       mountedRef.current = false;
       if (abortRef.current) {
         abortRef.current.abort();
         abortRef.current = null;
       }
-      if (recorderRef.current && recorderRef.current.state === "recording") {
+      if (recorderRef.current) {
         recorderRef.current.onstop = null;
+        recorderRef.current.ondataavailable = null;
+        recorderRef.current.onerror = null;
         try {
           recorderRef.current.stop();
         } catch {
@@ -146,8 +149,14 @@ export function LandingHero({
       recorderRef.current = null;
       stopMedia();
       stopAudio();
+      onVoiceStateChange?.("idle");
+    }
+    window.addEventListener("pagehide", endSession);
+    return () => {
+      window.removeEventListener("pagehide", endSession);
+      endSession();
     };
-  }, [stopAudio, stopMedia]);
+  }, [stopAudio, stopMedia, onVoiceStateChange]);
 
   function startMicMeter(stream: MediaStream) {
     if (!onAudioLevelChange) return;

@@ -38,7 +38,7 @@ DEFAULT_VOICE_SOUL_SITE = {
     "owner_id": "public",
     "is_public_demo": True,
     "name": "Voice Soul",
-    "url": "https://voicesoul.app",
+    "url": "https://voicesoul.runs-on.dev",
     "description": "One script tag that gives any website a grounded, multilingual Indic voice assistant powered end-to-end by Sarvam AI.",
     "languages": [
         "en-IN",
@@ -59,13 +59,14 @@ DEFAULT_VOICE_SOUL_SITE = {
     "position": "bottom-right",
     "created_at": datetime.now(timezone.utc).isoformat(),
     "meta": {
-        "version": 1,
-        "tagline": "One script tag that gives any website a grounded, multilingual Indic voice assistant powered end-to-end by Sarvam AI.",
-        "pages_crawled": 12,
+        "version": 2,
+        "tagline": "Voice Soul product help and step-by-step walkthroughs: Studio assistant setup, clone my own voice, recording and consent, content indexing, agent settings, Quick Builder, install and test widgets, account, Docs, Demo, Lab and Preview.",
+        "pages_crawled": 8,
         "fetcher": "seeded",
     },
     "keyterms": [
         "Voice Soul",
+        "Studio", "Quick Builder", "Clone my voice", "Voice identity",
         "Sarvam AI",
         "Saaras v4",
         "Mayura v1",
@@ -90,6 +91,68 @@ DEFAULT_VOICE_SOUL_SITE = {
     ],
     "contact": {"email": None, "socials": {}},
     "sections": [
+        {
+            "id": "studio-start", "category": "studio", "url": "/studio",
+            "title": "Studio walkthrough: how to get started and create an assistant",
+            "keywords": ["guide", "steps", "walk me through", "setup", "beginner", "start", "overview", "quick builder"],
+            "summary": "Quick Builder is for a simple widget. Studio manages content, voice cloning, agent behavior, widget installation and usage.",
+            "text": (
+                "For a quick widget, sign in to Quick Builder, enter a site name and URL or paste text, choose languages and a voice, then copy the embed code. "
+                "For guided setup, sign in to Studio and select an assistant in Workspace or choose Create assistant and name it. "
+                "First add a website or FAQ in Content. Next pick a voice in Voice identity or keep the default. "
+                "Test answers with a question covered by your content, then install from Widget. "
+                "Overview shows enabled sources and Test assistant. Usage shows activity and quotas. On mobile open the hamburger menu to find Studio."
+            ),
+        },
+        {
+            "id": "studio-clone", "category": "studio", "url": "/studio",
+            "title": "How to clone my voice step by step",
+            "keywords": ["clone", "cloning", "my own voice", "custom voice", "record", "sound like me", "voice identity", "guide"],
+            "summary": "Studio offers experimental cloning of your own voice with a fresh spoken consent phrase.",
+            "text": (
+                "Sign in to Studio, select or create an assistant, then choose Clone my voice in Overview or Voice identity. "
+                "Name your voice, choose your recording language and select Show my reading script. "
+                "Choose Start recording, allow the microphone and wait for the timer. Read the displayed English consent phrase exactly, then the sample in your chosen language in one take. "
+                "Play it back, confirm you are the only speaker and own and authorize the recording, then choose Verify and create voice. "
+                "Select Use voice for your assistant and test it. Only clone your own voice. The homepage mic explains the steps and cannot record a clone or change settings."
+            ),
+        },
+        {
+            "id": "studio-recording", "category": "studio", "url": "/studio",
+            "title": "Troubleshoot voice cloning, expired phrases and WAV uploads",
+            "keywords": ["failed", "verification", "recording", "microphone", "permission", "expired", "wav", "seconds"],
+            "summary": "Use a fresh script and a clear recording with only your own voice.",
+            "text": (
+                "If the phrase expires, choose Get a new phrase and record again. Allow microphone access over HTTPS and record in a quiet room. "
+                "The recorder stops after 14 seconds. Alternatively choose Upload a WAV file instead. Include the displayed English consent phrase and sample together in a single 10 to 15 second mono 16-bit PCM WAV, 16 to 48 kHz, up to 1.5 MB. "
+                "If verification fails, review the error and request a fresh script before retrying. A saved custom voice can also be selected from Quick Builder's voice dropdown."
+            ),
+        },
+        {
+            "id": "studio-content", "category": "studio", "url": "/studio",
+            "title": "Add, edit and index content for a saved assistant",
+            "keywords": ["source", "website", "URL", "upload", "FAQ", "indexing", "missing answers", "reindex", "saved"],
+            "summary": "Content controls the sources an assistant searches for answers.",
+            "text": (
+                "In Studio choose your assistant and open Content. Select Add another source if a source is already selected. "
+                "Choose Website, enter a source name and public URL, set link depth and page limit, then choose Add source. "
+                "For an FAQ enter the question and answer. Document uploads accept PDF, DOCX, TXT, Markdown or CSV up to 5 MB. "
+                "Indexing makes the content searchable. If answers are missing, check that the source is enabled, inspect the page report and test a question the source answers directly. "
+                "Select a saved website or text source and Save changes to edit it. Reindex after a website changes. Quick Builder imports are read-only snapshots."
+            ),
+        },
+        {
+            "id": "studio-widget", "category": "studio", "url": "/studio",
+            "title": "Set languages, test answers and install the Studio widget",
+            "keywords": ["agent", "language", "preset", "speed", "test", "embed", "install", "publish", "widget"],
+            "summary": "Configure Voice identity and Agent, then test and copy the widget code.",
+            "text": (
+                "In Studio open Voice identity, choose a voice from the dropdown, adjust speed, preview and select Save profile. "
+                "In Agent choose conversation languages, set instructions and grounding, then Save agent. "
+                "Choose Test assistant in Overview and ask about your saved content. In Widget customize appearance and greeting, select Save widget, then Copy embed. "
+                "Paste the script before the closing body tag on your site and publish it. Docs has HTML, Next.js and React examples. Test the installed widget with a real question."
+            ),
+        },
         {
             "id": "s1",
             "category": "overview",
@@ -128,11 +191,11 @@ DEFAULT_VOICE_SOUL_SITE = {
             "category": "navigation",
             "title": "All Pages & Site Navigation",
             "url": "/",
-            "summary": "Voice Soul has 7 pages: Home (/), Builder (/builder), Docs (/docs), Live Demo (/demo), Intelligence Lab (/lab), Login (/login), and Preview (/preview/[siteId]).",
+            "summary": "Voice Soul has 8 pages: Home (/), Studio (/studio), Quick Builder (/builder), Docs (/docs), Live Demo (/demo), Intelligence Lab (/lab), Login (/login), and Preview (/preview/[siteId]).",
             "facts": [
                 "Top bar links: Voice Soul logo (Home /), Builder (/builder), Docs (/docs), Live demo (/demo), Lab (/lab), Light/Dark theme toggle, and Sign in or Sign out.",
                 "Public pages: Home (/), Docs (/docs), Live Demo (/demo), Login (/login), and Intelligence Lab (/lab for demo-payflow).",
-                "Private signed-in pages: Builder (/builder) and Preview (/preview/[siteId]) for your own widgets.",
+                "Signed-in workspaces: Studio (/studio), Quick Builder (/builder) and Preview (/preview/[siteId]) for your own widgets.",
                 "Theme defaults to light mode and saves your preference locally. Footer links to Developer docs and Live demo.",
             ],
             "keywords": [
@@ -155,10 +218,10 @@ DEFAULT_VOICE_SOUL_SITE = {
                 "header",
             ],
             "text": (
-                "Voice Soul has 7 application pages. Public pages are Home (/), Docs (/docs), Live Demo (/demo), Login (/login), "
+                "Voice Soul has 8 application pages. Public pages are Home (/), Docs (/docs), Live Demo (/demo), Login (/login), "
                 "and Intelligence Lab (/lab, which tests demo-payflow publicly and private widgets when signed in). Private owner-only pages "
-                "are Widget Builder (/builder) and Preview & Knowledge Inspector (/preview/[siteId]). "
-                "The top navigation bar contains the Voice Soul logo, Builder, Docs, Live demo, Lab, a light/dark theme toggle "
+                "are the workspaces in Studio (/studio) and Quick Builder (/builder), plus Preview & Knowledge Inspector (/preview/[siteId]). "
+                "The top navigation bar contains the Voice Soul logo, Quick Builder, Docs, Live demo, Lab, Studio, a light/dark theme toggle "
                 "(defaulting to light mode and saved locally), and a Sign in / Sign out button. The footer credits Keval Parmar and Sarvam AI "
                 "with links to Developer docs and Live demo."
             ),
@@ -208,7 +271,7 @@ DEFAULT_VOICE_SOUL_SITE = {
             "summary": "A private, signed-in 3-column workspace to create widgets from a URL, pasted text, or PDF/image upload, customize style and voices, and copy the embed snippet.",
             "facts": [
                 "Left column: list of your private widgets with select, refresh, link to Preview (/preview/[siteId]), and delete with a confirmation dialog.",
-                "Center column: form with Site name, Website URL (sitemap-first crawl) OR pasted content (up to 50,000 chars, takes priority over URL), PDF/image upload via Document AI (<= 15 MB, attached to an existing selected widget), Greeting (<= 300 chars), 11 language chips, Bulbul v4-flash Voice selector, Position (bottom-right or bottom-left), and 7 Accent colors.",
+                "Center column: form with Site name, Website URL (sitemap-first crawl) OR pasted content (up to 50,000 chars, takes priority over URL), PDF/image upload via Document AI (<= 15 MB, attached to an existing selected widget), Greeting (<= 300 chars), 11 language chips, Voice selector for presets and saved custom voices, Position (bottom-right or bottom-left), and 7 Accent colors.",
                 "Accent color presets: Saffron (#FF8A2A), Deep Saffron (#ea580c), Indigo (#3333CC), Midnight (#15132B), Teal (#0f766e), Blue (#2563eb), Violet (#7c3aed).",
                 "Right column: live visual widget preview and copy-ready HTML embed snippet. Signed-out visitors see a welcome screen with Sign in / Create account and a demo link.",
             ],
@@ -587,7 +650,7 @@ DEFAULT_VOICE_SOUL_SITE = {
         },
         {
             "q": "What pages are in Voice Soul and what does each page do?",
-            "a": "Voice Soul has 7 pages: Home (/) with this live voice demo and walkthrough, Builder (/builder) to create and customize widgets, Docs (/docs) for HTML/Next.js/React install guides, Live Demo (/demo) with the PayFlow sandbox, Lab (/lab) for QA testing, Login (/login) for accounts, and Preview (/preview/[siteId]) to inspect crawled content and JSON.",
+            "a": "Voice Soul has 8 pages: Home (/) for product help, Studio (/studio) for assistants and voice cloning, Quick Builder (/builder) to create and customize widgets, Docs (/docs) for HTML/Next.js/React install guides, Live Demo (/demo) with the PayFlow sandbox, Lab (/lab) for QA testing, Login (/login) for accounts, and Preview (/preview/[siteId]) to inspect crawled content and JSON.",
             "url": "/",
         },
         {
@@ -627,7 +690,7 @@ DEFAULT_VOICE_SOUL_SITE = {
         },
         {
             "q": "Do visitors on my website need to log in to use the voice widget?",
-            "a": "No. Only managing widgets in /builder and inspecting them in /preview/[siteId] require signing in. Embedded widget.js calls POST /api/voice-ask publicly with rate limiting.",
+            "a": "No. Visitors can use the homepage mic and embedded widgets without signing in. Sign in to manage assistants in Studio, clone your own voice, use Quick Builder or inspect your private Preview.",
             "url": "/login",
         },
         {

@@ -112,23 +112,31 @@ async def speak(uid, key, text, language, pace):
     row = resolve(uid, key)
     if language not in multilingual.DEFAULT_SPEAKERS:
         language = row["language"]
-    meter.record(tts=1, tts_characters=len(text[:1000]))
     fields = dict(
         voice_id=row["provider"],
-        text=text[:1000],
         language_code=language,
         pace=str(pace),
         output_audio_codec="wav",
         enable_cached_responses="false",
     )
-    result = await request(
-        "POST", "clone", files={k: (None, v) for k, v in fields.items()}
-    )
-    resolve(uid, key)
-    audio = result.get("audio_b64") or result.get("audio")
-    if not audio:
+    clips = []
+    for part in sarvam_client.speech_parts(text.strip(), 1000):
+        meter.record(tts=1, tts_characters=len(part))
+        fields["text"] = part
+        result = await request(
+            "POST", "clone", files={k: (None, v) for k, v in fields.items()}
+        )
+        resolve(uid, key)
+        audio = result.get("audio_b64") or result.get("audio")
+        if not audio:
+            raise HTTPException(502, "No speech returned.")
+        clips.append(audio)
+    if not clips:
         raise HTTPException(502, "No speech returned.")
-    return audio
+    try:
+        return clips[0] if len(clips) == 1 else sarvam_client.join_speech(clips)
+    except (ValueError, wave.Error, EOFError) as exc:
+        raise HTTPException(502, "Invalid speech audio.") from exc
 
 
 def install(router, current_user, site_lock, commit):
