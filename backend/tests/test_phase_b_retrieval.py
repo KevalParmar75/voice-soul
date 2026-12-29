@@ -83,6 +83,12 @@ class TestPhaseBRetrieval(unittest.TestCase):
             self.assertFalse(result["abstained"])
             self.assertEqual(generate.await_args.kwargs["chunks"], site["sections"])
             self.assertEqual(generate.await_args.kwargs["language_code"], "gu-IN")
+            data["language_code"] = "hi-IN"
+            generate.return_value = "दोपहर बारह बजे।"
+            result = client.post("/api/voice-ask", data=data).json()
+            self.assertEqual(result["detected_language"], "gu-IN")
+            self.assertEqual(result["language_code"], "hi-IN")
+            self.assertEqual(generate.await_args.kwargs["language_code"], "hi-IN")
 
     def test_duplicate_suppression(self) -> None:
         dup_site = {

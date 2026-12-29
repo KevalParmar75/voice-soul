@@ -21,7 +21,7 @@ Quick Builder and Studio share assistant IDs, ownership and content. Existing em
 
 Open [Studio](https://voicesoul.runs-on.dev/studio) and sign in. Choose **Create assistant** or select an existing assistant from **Overview**. In Quick Builder, **Continue in Studio** opens the selected assistant directly. The assistant ID in the URL does not grant access.
 
-1. In **Content**, select a saved source to review it. Save changes to update it in place, or choose **Add another source** for a blank form.
+1. In **Content**, select a saved source to review it. Save changes to update it in place, or choose **Add another source** for a blank form. **Uploaded files** lists the same documents as Quick Builder. Choose **Edit text** to correct the indexed text, **Replace** to upload a new version, **Disable** to temporarily exclude a file, or **Remove** to delete its indexed content. Older uploads may contain only a summary. Replace those files to extract the full text again.
 2. In **Voice identity**, preview a preset and choose **Save profile**, or [enroll and apply your own voice](#custom-voices).
 3. In **Agent**, set the greeting and languages. Choose **Save agent**, then use **Test saved assistant** to check answers and citations.
 4. In **Widget**, check the preview, save and copy the script before the closing body tag. The preview opens automatically. Visitors see the saved auto-open preference. Reload an existing page to pick up display changes.
@@ -79,7 +79,8 @@ All Studio routes require Authorization Bearer. See /docs on the API host for co
 | GET /api/studio | Owned assistant summaries, source reports, voice map, provider configuration flag and daily usage |
 | POST /api/studio | JSON name, returns new assistant |
 | POST /api/studio/{id}/sources | JSON kind, name, text or url, depth, limit. Kinds include website, faq, manual, business, product and policy |
-| POST /api/studio/{id}/documents | Multipart file |
+| POST /api/studio/{id}/documents | Multipart file and optional replace_id to replace a saved document |
+| PUT /api/studio/{id}/documents/{uid} | JSON text to correct and reindex a saved document |
 | PUT /api/studio/{id}/sources/{source} | Update a website or text source using the same kind and fields as creation. |
 | POST /api/studio/{id}/sources/{source} | JSON action toggle, delete, reindex or exclude. Supply url for page exclusion or restoration |
 | PUT /api/studio/{id}/profile | Name, description, speaker and pace |

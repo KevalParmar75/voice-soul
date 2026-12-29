@@ -226,6 +226,69 @@ class StudioTest(unittest.TestCase):
                 self.client.post("/api/voice-ask", data=data).status_code, 429
             )
 
+    def test_document_contacts_reach_answer_after_first_6000_characters(self):
+        site = store.get_site(self.id)
+        site.pop("sources")
+        store.save_site(site)
+        email, phone = "owner@example.org", "+91 98765 43210"
+        text = ("Portfolio information. " * 400)[:6995] + email + " | " + phone
+        with patch("sarvam_client.parse_document_ai", return_value=text):
+            response = self.client.post(
+                f"/api/sites/{self.id}/documents",
+                files={"file": ("portfolio.pdf", b"%PDF-1.7 body", "application/pdf")},
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        source = response.json()["sources"][-1]
+        self.assertEqual(source["pages"][0]["text"], text)
+        with (
+            patch("sarvam_client.prism_analyze", return_value={"in_scope": True, "intent": "contact"}),
+            patch("sarvam_client.generate_answer", return_value="Contact details") as answer,
+            patch("sarvam_client.safe_text_to_speech", return_value=(None, None)),
+            patch("semantic.augment"),
+        ):
+            for question, expected in [("email", email), ("phone number", phone)]:
+                self.client.post("/api/voice-ask", data={"site_id": self.id, "text_query": question})
+                chunks = answer.await_args.kwargs["chunks"]
+                self.assertTrue(any(expected in chunk["text"] for chunk in chunks))
+        self.client.post(self.path + "/sources/" + source["id"], json={"action": "toggle"})
+        self.assertFalse(store.retrieve_with_scores(store.get_site(self.id), "email")["items"])
+
+    def test_manage_legacy_upload(self):
+        site = store.get_site(self.id)
+        site.pop("sources")
+        site["pages"] = [
+            dict(title="Website", text="Keep this", url="https://example.org"),
+            dict(title="Portfolio", text="Old summary", url="doc://folio.pdf"),
+        ]
+        store.save_site(site)
+        def documents():
+            store._site_cache.clear()
+            builder = self.client.get("/api/sites").json()["sites"][0]["sources"]
+            studio = self.client.get(self.root).json()["assistants"][0]["sources"]
+            self.assertEqual(builder, studio)
+            return [s for s in builder if s["kind"] == "document"]
+
+        doc, = documents()
+        self.assertEqual(doc["name"], "folio.pdf")
+        uid = doc["id"]
+        path = self.path + "/documents/" + uid
+        self.assertEqual(self.client.put(path, json={"text": "Corrected"}).status_code, 200)
+        self.assertEqual(documents()[0]["text"], "Corrected")
+        with patch("sarvam_client.parse_document_ai", return_value="Replacement"):
+            result = self.client.post(
+                f"/api/sites/{self.id}/documents", data={"replace_id": uid},
+                files={"file": ("new.png", b"\x89PNG\r\n\x1a\nrest", "image/png")},
+            )
+        self.assertEqual(result.status_code, 200)
+        doc, = documents()
+        self.assertEqual((doc["id"], doc["name"], doc["text"]), (uid, "new.png", "Replacement"))
+        self.user["id"] = "bob"
+        self.assertEqual(self.client.put(path, json={"text": "Other"}).status_code, 404)
+        self.user["id"] = "alice"
+        self.client.post(self.path + "/sources/" + uid, json={"action": "delete"})
+        self.assertEqual(documents(), [])
+        self.assertEqual([p["text"] for p in store.get_site(self.id)["pages"]], ["Keep this"])
+
     def test_documents(self):
         import io
         import zipfile
@@ -279,6 +342,47 @@ class StudioTest(unittest.TestCase):
             "keyterms",
         ):
             self.assertFalse(updated.get(key), key)
+
+    @patch("sarvam_client.get_api_key", return_value=None)
+    def test_builder_edit(self, _key):
+        data = dict(name="Shop", raw_text="Shop hours\n\nOpen daily.", languages=["en-IN", "gu-IN"])
+        saved = self.client.post("/api/sites", json=data).json()
+        path = "/api/sites/" + saved["id"]
+        self.assertEqual(saved["raw_text"], data["raw_text"])
+        data.update(name="Store", greeting="Welcome!", position="bottom-left", theme_color="#228811")
+        with patch("sarvam_client.structure_pages") as index:
+            response = self.client.put(path, json=data)
+            self.assertEqual(response.status_code, 200, response.text)
+            index.assert_not_called()
+        site = store.get_site(saved["id"])
+        # Legacy uploads were stored alongside the original website pages.
+        site["pages"].append(dict(url="doc://help.pdf", title="Help", text="Returns"))
+        store.save_site(site)
+        self.client.post(self.root + "/" + saved["id"] + "/sources",
+                         json=dict(kind="faq", name="Delivery", text="Free shipping"))
+        data["raw_text"] = "Closed Sundays."
+        self.assertEqual(self.client.put(path, json=data).status_code, 200)
+        store._site_cache.clear()
+        sites = self.client.get("/api/sites").json()["sites"]
+        self.assertEqual(len(sites), 2)
+        updated = next(s for s in sites if s["id"] == saved["id"])
+        for key, value in data.items():
+            self.assertEqual(updated[key], value)
+        self.assertEqual([p["text"] for p in updated["pages"]], ["Closed Sundays.", "Returns", "Free shipping"])
+        self.user["id"] = "bob"
+        self.assertEqual(self.client.put(path, json=data).status_code, 404)
+
+    def test_builder_legacy_paste(self):
+        site = store.get_site(self.id)
+        site.pop("sources")
+        site.update(meta={"fetcher": "raw-text"}, pages=[
+            dict(title="Original", url="https://example.org", text="Saved summary"),
+            dict(title="File", url="doc://file.pdf", text="Attachment"),
+        ])
+        store.save_site(site)
+        record, = self.client.get("/api/sites").json()["sites"]
+        self.assertTrue(record["recovered_text"])
+        self.assertEqual(record["raw_text"], "Saved summary")
 
     def test_builder_custom_voices(self):
         import cloning

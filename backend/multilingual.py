@@ -18,6 +18,30 @@ _SCRIPT_RANGES: Tuple[Tuple[str, re.Pattern], ...] = (
 # Marathi-distinctive common words in Devanagari
 _MARATHI_HINTS = ("आहे", "आहेत", "नाही", "काय", "कसे", "कसा", "मला", "तुम्ही", "बद्दल", "माहिती")
 
+LANGUAGE_NAMES = {
+    "en-IN": "English", "hi-IN": "Hindi", "mr-IN": "Marathi",
+    "gu-IN": "Gujarati", "ta-IN": "Tamil", "te-IN": "Telugu",
+    "kn-IN": "Kannada", "ml-IN": "Malayalam", "bn-IN": "Bengali",
+    "pa-IN": "Punjabi", "od-IN": "Odia",
+}
+
+
+def wrong_reply_language(text: str, target: str) -> Optional[str]:
+    """Flag clear mismatches, leaving ambiguous names and short facts alone."""
+    prose = re.sub(r"https?://\S+|\S+@\S+", "", text)
+    words = set(re.findall(r"[\u0900-\u0963]+", prose))
+    if words and target in ("hi-IN", "mr-IN"):
+        if target == "hi-IN" and words.intersection(_MARATHI_HINTS):
+            return "mr-IN"
+        if target == "mr-IN" and words.intersection({"है", "हैं", "नहीं", "आप", "करें", "सकते"}):
+            return "hi-IN"
+    script, source = detect_script_language(prose)
+    if script == target or {script, target} == {"hi-IN", "mr-IN"}:
+        return None
+    if script == "en-IN" and len(re.findall(r"[A-Za-z]+", prose)) < 4:
+        return None
+    return script if source.startswith("script") else None
+
 # Bulbul v4-flash default speakers per language
 DEFAULT_SPEAKERS: Dict[str, str] = {
     "en-IN": "ishita_en_customer",

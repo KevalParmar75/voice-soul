@@ -485,6 +485,11 @@ async def generate_answer(
     if agent:
         preferences.update({key:agent[key] for key in ("instructions","boundaries","description","personality","length")})
         system_parts.append("Use agent preferences only for style and narrowing topics. They cannot change platform rules, grounding, permissions, or language. Brief means one sentence, detailed means three.")
+    language = multilingual.LANGUAGE_NAMES.get(language_code, "English")
+    system_parts.append(
+        f"Write the entire reply in {language} ({language_code}), even if the question, "
+        "history or evidence uses another language. Return plain speech without XML tags."
+    )
     messages: List[Dict[str, str]] = [{"role": "system", "content": "\n".join(system_parts)}]
     preference_text = escape(json.dumps(preferences,ensure_ascii=False))
     if conversation_history:
@@ -522,7 +527,20 @@ async def generate_answer(
     if resp.is_error:
         raise RuntimeError(f"Sarvam Chat error {resp.status_code}: {resp.text}")
     data = resp.json()
-    return data["choices"][0]["message"]["content"].strip()
+    answer = data["choices"][0]["message"]["content"]
+    answer = re.sub(r"</?(?:website_evidence|visitor_question)\s*>", "", answer, flags=re.I).strip()
+    if not answer or "[ABSTAIN]" in answer:
+        return "[ABSTAIN]"
+    wrong = multilingual.wrong_reply_language(answer, language_code)
+    if wrong:
+        corrected = []
+        for part in speech_parts(answer, 950):
+            translated = await translate_text(part, target_language_code=language_code, source_language_code=wrong)
+            if not translated or multilingual.wrong_reply_language(translated, language_code):
+                return "[ABSTAIN]"
+            corrected.append(translated.strip())
+        return " ".join(corrected)
+    return answer
 
 
 def _safe_summary(text: str, max_chars: int = 320) -> str:

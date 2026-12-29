@@ -164,6 +164,8 @@ def _bm25_score(
 def _item_fingerprint(item: Dict) -> str:
     url = normalize_text(item.get("url", "")).lower().rstrip("/")
     title = normalize_text(item.get("title", "")).lower()
+    if url.startswith("doc://"):
+        return f"{url}|{item.get('text', '')}"
     if url and not url.startswith("doc://"):
         return f"url:{url}|title:{title}"
     body = normalize_text(item.get("summary") or item.get("text", "")).lower()[:120]

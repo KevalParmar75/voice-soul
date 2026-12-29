@@ -7,6 +7,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { CodeBlock } from "@astryxdesign/core/CodeBlock";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Icon } from "@astryxdesign/core/Icon";
+import { UploadedFiles, type UploadSource } from "./UploadedFiles";
 import { Dropdown, voiceChoice } from "./Dropdown";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
@@ -85,6 +86,9 @@ export type SiteRecord = {
   name: string;
   url: string;
   description: string;
+  raw_text?: string;
+  recovered_text?: boolean;
+  sources?: UploadSource[];
   languages: string[];
   voice: string;
   greeting: string;
@@ -157,7 +161,22 @@ function BuilderWorkspace() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
-  const loadMySites = useCallback(async () => {
+  const selectWidget = useCallback((site?: SiteRecord) => {
+    setSelectedId(site?.id ?? null);
+    setName(site?.name ?? "");
+    setUrl(site?.url ?? "");
+    setRawText(site?.raw_text ?? "");
+    setGreeting(site?.greeting ?? "Hi! Ask me anything about this website.");
+    setLangs(site?.languages ?? ["en-IN", "hi-IN", "gu-IN"]);
+    setVoice(site?.voice ?? VOICE_OPTIONS[0].value);
+    setPosition(site?.position ?? "bottom-right");
+    setThemeColor(site?.theme_color ?? "#3333CC");
+    setFormError("");
+    setFormSuccess("");
+    setDocStatus(null);
+  }, []);
+
+  const loadMySites = useCallback(async (preferredId?: string | null, keepDraft = false) => {
     if (!user) {
       setSites([]);
       setSelectedId(null);
@@ -175,13 +194,8 @@ function BuilderWorkspace() {
       const list: SiteRecord[] = data.sites || [];
       const custom = data.custom_voices ?? {};
       setCustomVoices(custom);
-      setVoice((current) =>
-        current.startsWith("custom-") && !custom[current] ? VOICE_OPTIONS[0].value : current
-      );
       setSites(list);
-      setSelectedId((prev) =>
-        prev && list.some((s) => s.id === prev) ? prev : list[0]?.id || null
-      );
+      if (!keepDraft) selectWidget(list.find((s) => s.id === preferredId) ?? list[0]);
     } catch (err) {
       setListError(
         err instanceof Error ? err.message : "Could not load your widgets."
@@ -189,7 +203,7 @@ function BuilderWorkspace() {
     } finally {
       setLoadingSites(false);
     }
-  }, [user, authFetch]);
+  }, [user, authFetch, selectWidget]);
 
   useEffect(() => {
     loadMySites();
@@ -205,7 +219,7 @@ function BuilderWorkspace() {
     );
   }
 
-  async function handleCreate(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setFormError("");
     setFormSuccess("");
@@ -215,33 +229,31 @@ function BuilderWorkspace() {
     }
     setCreating(true);
     try {
-      const res = await authFetch("/api/sites", {
-        method: "POST",
+      const res = await authFetch(activeSite ? `/api/sites/${activeSite.id}` : "/api/sites", {
+        method: activeSite ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
           url: url.trim(),
-          raw_text: rawText.trim(),
+          raw_text: rawText,
           languages: langs,
           voice,
-          greeting: greeting.trim() || "Hi! Ask me anything.",
+          greeting: activeSite ? greeting : greeting.trim() || "Hi! Ask me anything.",
           theme_color: themeColor,
           position,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.detail || "Could not create widget.");
+        throw new Error(data.detail || "Could not save widget.");
       }
-      setName("");
-      setUrl("");
-      setRawText("");
-      await loadMySites();
-      setSelectedId(data.id);
-      setFormSuccess(`Created "${data.name}". Your embed code is ready.`);
+      const saved = { ...data, recovered_text: data.raw_text == null, raw_text: data.raw_text ?? rawText };
+      setSites((list) => [saved, ...list.filter((site) => site.id !== saved.id)]);
+      selectWidget(saved);
+      setFormSuccess(activeSite ? `Saved "${data.name}".` : `Created "${data.name}". Your embed code is ready.`);
     } catch (err) {
       setFormError(
-        err instanceof Error ? err.message : "Could not create widget."
+        err instanceof Error ? err.message : "Could not save widget."
       );
     } finally {
       setCreating(false);
@@ -262,8 +274,8 @@ function BuilderWorkspace() {
       }
       const deletedName = pendingDelete.name;
       setPendingDelete(null);
+      await loadMySites(selectedId, pendingDelete.id !== selectedId);
       setFormSuccess(`Deleted "${deletedName}".`);
-      await loadMySites();
     } catch (err) {
       setDeleteError(
         err instanceof Error ? err.message : "Could not delete widget."
@@ -273,39 +285,44 @@ function BuilderWorkspace() {
     }
   }
 
-  async function handleDocumentUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file || !activeSite) return;
+  async function updateFile(path: string, body: object, method: string, message: string) {
     setUploadingDoc(true);
     setDocStatus(null);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await authFetch(`/api/sites/${activeSite.id}/documents`, {
-        method: "POST",
-        body: fd,
+      const response = await authFetch(path, {
+        method,
+        ...(body instanceof FormData ? { body } : {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.detail || "Could not parse document.");
+      if (!response.ok) {
+        const error = await response.json();
+        throw Error(typeof error.detail === "string" ? error.detail : "Could not update file.");
       }
-      await loadMySites();
-      setDocStatus({
-        type: "success",
-        msg: `Attached "${file.name}" to ${activeSite.name}.`,
-      });
-    } catch (err) {
-      setDocStatus({
-        type: "error",
-        msg: err instanceof Error ? err.message : "Upload failed.",
-      });
+      await loadMySites(selectedId, true);
+      setDocStatus({ type: "success", msg: message });
+      return true;
+    } catch (error) {
+      setDocStatus({ type: "error", msg: error instanceof Error ? error.message : "Could not update file." });
+      return false;
     } finally {
       setUploadingDoc(false);
     }
   }
 
+  async function handleDocumentUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !activeSite) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    await updateFile(`/api/sites/${activeSite.id}/documents`, fd, "POST",
+      `Indexed "${file.name}" for ${activeSite.name}.`);
+  }
+
   const activeSite = sites.find((s) => s.id === selectedId) || null;
+  const studioOnly = activeSite?.sources && !activeSite.sources.some((source) => source.kind === "import");
   const origin =
     typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
 
@@ -314,16 +331,16 @@ function BuilderWorkspace() {
     ? `<script\n  src="${origin}/widget.js"\n  data-site-id="${activeSite.id}"\n  data-api-url="${API_URL}"\n  data-langs="${activeSite.languages.join(",")}"\n  data-theme-color="${activeSite.theme_color}"\n  data-position="${activeSite.position}"\n  data-greeting="${activeSite.greeting}"\n  async\n></script>`
     : "";
 
-  const previewColor = activeSite ? activeSite.theme_color : themeColor;
+  const previewColor = themeColor;
   const previewFabText = ["#FF8A2A", "#ffa255", "#4fd1c5"].some(
     (c) => c.toLowerCase() === previewColor.toLowerCase()
   )
     ? "#15132B"
     : "#F4F5FA";
-  const previewPos = activeSite ? activeSite.position : position;
-  const previewGreeting = activeSite ? activeSite.greeting : greeting;
-  const previewName = activeSite ? activeSite.name : name.trim() || "Your site";
-  const previewLangs = activeSite ? activeSite.languages : langs;
+  const previewPos = position;
+  const previewGreeting = greeting;
+  const previewName = name.trim() || "Your site";
+  const previewLangs = langs;
 
   const preview = (
     <div className="svw-builder-preview">
@@ -404,9 +421,9 @@ function BuilderWorkspace() {
                 <button
                   type="button"
                   className="svw-icon-action"
-                  onClick={() => loadMySites()}
+                  onClick={() => loadMySites(selectedId)}
                   aria-label="Refresh widgets"
-                  disabled={loadingSites}
+                  disabled={loadingSites || creating || uploadingDoc}
                 >
                   <RefreshCw size={15} aria-hidden="true" />
                 </button>
@@ -441,10 +458,8 @@ function BuilderWorkspace() {
                           type="button"
                           className="svw-widget-select"
                           aria-pressed={isSelected}
-                          onClick={() => {
-                            setSelectedId(site.id);
-                            setDocStatus(null);
-                          }}
+                          disabled={creating || uploadingDoc}
+                          onClick={() => selectWidget(site)}
                         >
                           <span className="svw-widget-name">{site.name}</span>
                           <span className="svw-widget-meta">
@@ -479,13 +494,17 @@ function BuilderWorkspace() {
               )}
             </aside>
 
-            {/* Column 2: Create form */}
+            {/* Column 2: Widget editor */}
             <div className="svw-panel">
               <div className="svw-panel-head">
-                <h2 className="svw-panel-title">Create a widget</h2>
+                <h2 className="svw-panel-title">{activeSite ? "Edit widget" : "Create a widget"}</h2>
+                {activeSite && (
+                  <button type="button" className="svw-text-link" disabled={creating || uploadingDoc || loadingSites}
+                    onClick={() => selectWidget()}>New widget</button>
+                )}
               </div>
 
-              <form onSubmit={handleCreate}>
+              <form onSubmit={handleSave}>
                 <VStack gap={4}>
                   <TextInput
                     label="Site name"
@@ -499,25 +518,41 @@ function BuilderWorkspace() {
                   <fieldset className="svw-fieldset">
                     <legend className="svw-legend">Content</legend>
                     <VStack gap={3}>
-                      <TextInput
-                        type="url"
-                        label="Website URL"
-                        value={url}
-                        onChange={setUrl}
-                        placeholder="https://example.com"
-                        isOptional
-                        width="100%"
-                      />
+                      {studioOnly && activeSite ? (
+                        <>
+                          {activeSite.sources?.filter((s) => s.kind !== "document").map((source) => (
+                            <p key={source.id} style={{ overflowWrap: "anywhere" }}>{source.name}{source.url && ` · ${source.url}`}</p>
+                          ))}
+                          <Link className="svw-text-link" href={`/studio?assistant=${activeSite.id}`}>Edit sources in Studio</Link>
+                        </>
+                      ) : (
+                        <>
+                          <TextInput
+                            type="url"
+                            label="Website URL"
+                            value={url}
+                            onChange={setUrl}
+                            placeholder="https://example.com"
+                            isOptional
+                            width="100%"
+                          />
 
-                      <TextArea
-                        label="Or paste content"
-                        value={rawText}
-                        onChange={setRawText}
-                        placeholder="FAQs, pricing, or docs..."
-                        rows={3}
-                        isOptional
-                        width="100%"
-                      />
+                          <TextArea
+                            label="Or paste content"
+                            value={rawText}
+                            onChange={setRawText}
+                            placeholder="FAQs, pricing, or docs..."
+                            rows={3}
+                            isOptional
+                            width="100%"
+                          />
+
+                          {activeSite?.recovered_text && activeSite.raw_text && (
+                            <small>Recovered from the original index. Some text or formatting may be missing.</small>
+                          )}
+                          {rawText.trim() && url.trim() && <small>Pasted content takes priority over the website URL.</small>}
+                        </>
+                      )}
 
                       <div className="svw-upload-box">
                         <div className="svw-upload-row">
@@ -542,12 +577,14 @@ function BuilderWorkspace() {
                             label={uploadingDoc ? "Uploading…" : "Upload file"}
                             size="sm"
                             className="svw-secondary" variant="secondary"
-                            isDisabled={!activeSite}
+                            isDisabled={!activeSite || creating}
                             isLoading={uploadingDoc}
                             icon={<Icon icon={FileUp} size="sm" />}
                             onClick={() => fileInputRef.current?.click()}
                           />
                         </div>
+                        {activeSite && <UploadedFiles key={activeSite.id} siteId={activeSite.id}
+                          sources={activeSite.sources ?? []} busy={creating || uploadingDoc} send={updateFile} />}
                         {docStatus && (
                           <Banner status={docStatus.type} title={docStatus.msg} />
                         )}
@@ -602,6 +639,8 @@ function BuilderWorkspace() {
                           icon: <AudioLines size={17} aria-hidden />,
                         })),
                         ...VOICE_OPTIONS,
+                        ...(!VOICE_OPTIONS.some((item) => item.value === voice) && !customVoices[voice]
+                          ? [{ value: voice, label: voice.replaceAll("_", " ") }] : []),
                       ]}
                       value={voice}
                       onChange={(val) => {
@@ -620,7 +659,9 @@ function BuilderWorkspace() {
 
                   <Dropdown
                     label="Accent color"
-                    options={ACCENT_OPTIONS}
+                    options={ACCENT_OPTIONS.some((item) => item.value === themeColor) ? ACCENT_OPTIONS : [
+                      ...ACCENT_OPTIONS, { value: themeColor, label: themeColor },
+                    ]}
                     value={themeColor}
                     onChange={(val) => {
                       if (val) setThemeColor(val);
@@ -635,8 +676,9 @@ function BuilderWorkspace() {
                     className="svw-control" variant="primary"
                     width="100%"
                     isLoading={creating}
-                    icon={<Icon icon={Plus} size="sm" />}
-                    label="Create widget"
+                    isDisabled={loadingSites || uploadingDoc}
+                    icon={<Icon icon={activeSite ? Check : Plus} size="sm" />}
+                    label={activeSite ? "Save changes" : "Create widget"}
                   />
                 </VStack>
               </form>

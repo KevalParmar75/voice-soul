@@ -1,5 +1,7 @@
 """Bounded local extraction and materialization into the existing BM25 schema."""
 
+import re
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -136,7 +138,7 @@ def crawl(src, progress):
             row["status"] = "failed"
 
 
-def sources(site):
+def _stored_sources(site):
     if "sources" in site:
         return site["sources"]
     return [
@@ -153,6 +155,34 @@ def sources(site):
             meta=site.get("meta"),
         )
     ]
+
+
+def sources(site):
+    """Expose legacy Builder attachments separately without writing on read."""
+    rows = []
+    for src in _stored_sources(site):
+        if src["kind"] != "import":
+            rows.append(src)
+            continue
+        docs = [p for p in src["pages"] if p.get("url", "").startswith("doc://")]
+        if not docs:
+            rows.append(src)
+            continue
+        urls = {p["url"] for p in docs}
+        rows.append(dict(src, pages=[p for p in src["pages"] if p.get("url") not in urls],
+                         faqs=[f for f in src.get("faqs", []) if f.get("url") not in urls]))
+        seen = set()
+        for page in docs:
+            url = page["url"]
+            text = page.get("text") or page.get("summary") or ""
+            uid = "legacy-" + sha256((url + "\0" + text).encode()).hexdigest()[:24]
+            while uid in seen:
+                uid += "-2"
+            seen.add(uid)
+            rows.append(dict(id=uid, kind="document", name=url[6:] or page["title"],
+                             pages=[dict(page, text=text)], enabled=src["enabled"], excluded=[],
+                             indexed=src.get("indexed"), legacy=True, faqs=page.get("faqs", [])))
+    return rows
 
 
 def rebuild(site):
@@ -189,8 +219,18 @@ def rebuild(site):
                 site["contact"].setdefault("socials", {}).update(page["socials"])
             text = page.get("text") or page.get("summary") or ""
             for i in range(0, max(1, len(text)), 1000):
-                part = text[i : i + 1000]
+                # Keep contact details intact across document chunk boundaries.
+                start = max(0, i - 160) if src["kind"] == "document" else i
+                part = text[start : i + 1000]
                 item = dict(page, id=f"p{len(site['pages']) + 1}", text=part)
+                if src["kind"] == "document":
+                    # Search labels only. Keep the original text as evidence and
+                    # never promote a person's details to site-wide contact info.
+                    item["keywords"] = []
+                    if re.search(r"[\w.+-]+@[\w.-]+\.\w{2,}", part):
+                        item["keywords"].extend(["email", "contact"])
+                    if re.search(r"(?<!\d)\+?\d(?:[ ().-]*\d){9,14}(?!\d)", part):
+                        item["keywords"].extend(["phone", "mobile", "telephone", "contact"])
                 if src["kind"] != "import":
                     item["summary"] = part
                 site["pages"].append(item)

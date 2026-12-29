@@ -1317,6 +1317,57 @@ a.svw-primary-link:hover {
   color: var(--svw-text-muted);
 }
 
+.svw-files, .svw-file, .svw-file label {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  font-size: 14px;
+}
+.svw-file {
+  background: var(--svw-surface);
+  border: 1px solid var(--svw-border);
+  border-radius: 14px;
+  box-shadow: var(--svw-lift);
+  padding: 14px;
+}
+.svw-file-name {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.svw-file-name svg { color: var(--svw-accent-text); }
+.svw-file small { color: var(--svw-text-muted); line-height: 1.5; }
+.svw-file textarea {
+  resize: vertical;
+  min-width: 0;
+  font: inherit;
+  line-height: 1.6;
+  color: inherit;
+  background: var(--svw-bg);
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--svw-border);
+}
+.svw-file-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.svw-files .svw-file-actions button {
+  padding: 9px 12px;
+  border: 1px solid var(--svw-border);
+  border-radius: 10px;
+  background: var(--svw-bg);
+  box-shadow: var(--svw-lift);
+  color: inherit;
+  font: 600 13px var(--svw-font-sans);
+  cursor: pointer;
+}
+.svw-file-actions button:first-child { color: var(--svw-accent-text); }
+.svw-file-actions button:hover { background: var(--svw-surface-alt); }
+.svw-file-actions button:disabled { opacity: .55; cursor: default; }
+@media (max-width: 540px) {
+  .svw-files .svw-file-actions button { flex: 1 0 40%; min-height: 44px; }
+}
+
 .svw-chip-group {
   display: flex;
   flex-wrap: wrap;

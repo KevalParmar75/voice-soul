@@ -6,7 +6,7 @@ from threading import RLock
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
 import cloning
@@ -67,7 +67,7 @@ def view(site):
         item["count"] = src.get("count", len(src["pages"]))
         if src["kind"] == "import":
             item.update(name=site["name"], url=site.get("url", ""))
-        elif src["kind"] not in ("website", "document") and src["pages"]:
+        elif src["kind"] != "website" and src["pages"]:
             item["text"] = src["pages"][0]["text"]
         items.append(item)
     return {"sources": items, "progress": progress.get(site["id"])} | {
@@ -152,6 +152,17 @@ class Source(Input):
     url: str = Field(default="", max_length=1500)
     depth: int = Field(default=1, ge=0, le=4)
     limit: int = Field(default=8, ge=1, le=25)
+
+
+class DocumentEdit(Input):
+    text: str = Field(min_length=1, max_length=120000)
+
+
+def document_source(site, uid):
+    src = next((s for s in knowledge.sources(site) if s["id"] == uid and s["kind"] == "document"), None)
+    if not src:
+        raise HTTPException(404, "Unknown document")
+    return src
 
 
 class Change(Input):
@@ -272,13 +283,24 @@ def install(app, current_user):
         src.update(enabled=old["enabled"], excluded=old["excluded"])
         return index(site, src, user, replace=True)
 
+    @router.put("/{sid}/documents/{uid}")
+    def edit_document(sid: str, uid: str, data: DocumentEdit, user=Depends(current_user)):
+        site = owned(sid, user)
+        old = document_source(site, uid)
+        src = entry("document", old["name"], data.text, uid)
+        src["enabled"] = old["enabled"]
+        return index(site, src, user, replace=True)
+
     @router.post("/{sid}/documents")
-    def upload(sid: str, file: UploadFile, user=Depends(current_user)):
+    def upload(sid: str, file: UploadFile, replace_id: str = Form(""), user=Depends(current_user)):
         site = owned(sid, user)
         name = security.sanitize_filename(file.filename or "")
         meter.begin(user["id"], "indexes")
         text = knowledge.document(name, file.file.read(5000001))
-        return index(site, entry("document", name, text), user, counted=True)
+        src = entry("document", name, text, replace_id or None)
+        if replace_id:
+            src["enabled"] = document_source(site, replace_id)["enabled"]
+        return index(site, src, user, replace=bool(replace_id), counted=True)
 
     @router.post("/{sid}/sources/{uid}")
     def change(sid: str, uid: str, data: Change, user=Depends(current_user)):
@@ -294,6 +316,9 @@ def install(app, current_user):
                 raise HTTPException(409, "Refresh and retry")
             if data.action == "delete":
                 rows.remove(src)
+                if src["kind"] == "import":
+                    site.pop("raw_text", None)
+                    site["url"] = ""
             elif data.action == "toggle":
                 src["enabled"] = not src["enabled"]
             elif data.url and data.url in [p["url"] for p in src.get("report", [])]:

@@ -13,6 +13,23 @@ import sarvam_client  # noqa: E402
 
 
 class TestPhaseCDMultilingualAndPipeline(unittest.TestCase):
+    def test_hindi_reply_repairs_marathi_and_removes_evidence_tag(self):
+        response = Mock(is_error=False)
+        marathi = "ईमेल पत्ता दिलेला नाही. तुम्ही संपर्क करू शकता."
+        hindi = "ईमेल पता नहीं दिया गया है। आप संपर्क कर सकते हैं।"
+        response.json.return_value = {"choices": [{"message": {"content": marathi + "</website_evidence>"}}]}
+        with (
+            patch.object(sarvam_client, "get_api_key", return_value="test"),
+            patch.object(sarvam_client, "_post_with_retry", return_value=response),
+            patch.object(sarvam_client, "translate_text", return_value=hindi) as translate,
+        ):
+            result = asyncio.run(sarvam_client.generate_answer("Portfolio", "keval no email?", "hi-IN", []))
+        translate.assert_awaited_once_with(marathi, target_language_code="hi-IN", source_language_code="mr-IN")
+        self.assertEqual(result, hindi)
+        self.assertIsNone(multilingual.wrong_reply_language(marathi, "mr-IN"))
+        self.assertEqual(multilingual.wrong_reply_language(hindi, "mr-IN"), "hi-IN")
+        self.assertIsNone(multilingual.wrong_reply_language("support@example.com", "hi-IN"))
+
     def test_stt_strips_browser_codec_parameters(self) -> None:
         response = Mock(is_error=False)
         response.json.return_value = {"transcript": "Hello", "language_code": "en-IN"}

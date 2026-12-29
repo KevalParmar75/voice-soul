@@ -15,6 +15,7 @@ import {
   Trash2,
   RotateCw,
 } from "lucide-react";
+import { UploadedFiles } from "@/components/UploadedFiles";
 import { AppFrame } from "@/components/AppFrame";
 import { API_URL, useApp } from "@/components/AppProvider";
 import { Dropdown, voiceChoice } from "@/components/Dropdown";
@@ -200,10 +201,11 @@ function Workspace() {
   const [sourceId, selectSource] = useState<string>();
   const [newKind, pick] = useState("website");
   const site = data?.assistants.find((s) => s.id === id);
+  const sources = site?.sources.filter((s) => s.kind !== "document") ?? [];
   const source =
     sourceId === ""
       ? undefined
-      : (site?.sources.find((s) => s.id === sourceId) ?? site?.sources[0]);
+      : (sources.find((s) => s.id === sourceId) ?? sources[0]);
   const kind = source?.kind ?? newKind;
   const hasContent = site?.sources.some(
     (s) => s.enabled && !s.error && s.count > 0,
@@ -324,7 +326,11 @@ function Workspace() {
       source ? "PUT" : "POST",
       "Index updated",
     ).then((ok) => {
-      if (ok && !source) selectSource(ok.sources.at(-1)?.id);
+      if (ok && upload) {
+        form.reset();
+        selectSource(undefined);
+        pick("website");
+      } else if (ok && !source) selectSource(ok.sources.at(-1)?.id);
     });
   }
   if (!data) return <p role="status">{notice || "Loading assistants…"}</p>;
@@ -643,7 +649,8 @@ function Workspace() {
                   )}
                   {tab === 0 && (
                     <>
-                      {site.sources.length > 0 && (
+                      <UploadedFiles siteId={id} sources={site.sources} busy={busy} send={send} />
+                      {sources.length > 0 && (
                         <Dropdown
                           label="Saved source"
                           isDisabled={busy}
@@ -654,7 +661,7 @@ function Workspace() {
                             tell("");
                           }}
                           options={[
-                            ...site.sources.map((s) => ({
+                            ...sources.map((s) => ({
                               value: s.id,
                               label: s.name,
                               description:
@@ -664,12 +671,10 @@ function Workspace() {
                           ]}
                         />
                       )}
-                      {source && (kind === "import" || kind === "document") ? (
+                      {source && kind === "import" ? (
                         <section>
                           <label>
-                            {kind === "import"
-                              ? "Source name"
-                              : "Uploaded file"}
+                            Source name
                             <input readOnly value={source.name} />
                           </label>
                           {source.url && (
@@ -679,9 +684,7 @@ function Workspace() {
                             </label>
                           )}
                           <p>
-                            {kind === "import"
-                              ? "This Quick Builder index is read-only. Add another source to crawl a website with Studio settings."
-                              : "This file is already saved. Add another source to upload a new file."}
+                            This Quick Builder index is read-only. Add another source to crawl a website with Studio settings.
                           </p>
                           <a href={`/preview/${site.id}`}>
                             View indexed content
@@ -794,14 +797,14 @@ function Workspace() {
                           </button>
                         </div>
                       )}
-                      <h2>Sources · {site.sources.length}</h2>
+                      {sources.length > 0 && <h2>Sources · {sources.length}</h2>}
                       {!site.sources.length && (
                         <p>
                           Add your first source to ground answers in your
                           content.
                         </p>
                       )}
-                      {site.sources.map((s) => {
+                      {sources.map((s) => {
                         const change = (action: string, url = "") =>
                           send(
                             path + "/sources/" + s.id,

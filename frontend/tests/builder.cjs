@@ -1,0 +1,61 @@
+const { chromium } = require("playwright-core");
+const assert = require("node:assert/strict");
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(60000);
+    const site = { id: "one", name: "First", url: "https://example.org", raw_text: "Original text", languages: ["gu-IN"], greeting: "Hi there", theme_color: "#3333CC", voice: "custom-one", position: "bottom-left" };
+    const doc = { id: "doc1", kind: "document", name: "portfolio.pdf", enabled: true, count: 1, text: "Original details" };
+    site.sources = [{ id: "original", name: "First", kind: "import", enabled: true, count: 1 }, doc];
+    const sites = [site, { ...site, id: "two", name: "Second", raw_text: "Other content", sources: [site.sources[0]] }];
+    await page.addInitScript(() => localStorage.setItem("svw_auth_token", "test"));
+    await page.route("**/api/**", async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      let json = {};
+      if (path === "/api/auth/me") json = { user: { id: "alice", name: "Alice" } };
+      if (path === "/api/sites") json = { sites, custom_voices: { "custom-one": "My voice" } };
+      if (path === "/api/studio") json = { assistants: sites, voices: {}, custom: {}, usage: {} };
+      if (path === "/api/studio/one/documents/doc1") doc.text = request.postDataJSON().text;
+      if (path === "/api/studio/one/sources/doc1" && request.postDataJSON().action === "delete") site.sources.pop();
+      if (path === "/api/sites/one" && request.method() === "PUT") json = Object.assign(site, request.postDataJSON());
+      await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+    });
+    await page.goto("http://localhost:3000/builder", { waitUntil: "domcontentloaded" });
+    const name = page.getByPlaceholder("My website");
+    await page.getByRole("heading", { name: "Edit widget" }).waitFor();
+    assert.equal(await name.inputValue(), "First");
+    assert.equal(await page.locator("textarea").inputValue(), "Original text");
+    await page.locator(".svw-widget-select").nth(1).click();
+    assert.equal(await page.locator("textarea").inputValue(), "Other content");
+    await page.getByText("New widget", { exact: true }).click();
+    assert.equal(await name.inputValue(), "");
+    await page.locator(".svw-widget-select").first().click();
+    await name.fill("Renamed");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByText('Saved "Renamed".').waitFor();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByRole("heading", { name: "Edit widget" }).waitFor();
+    assert.equal(await name.inputValue(), "Renamed");
+    assert.equal(site.voice, "custom-one");
+    assert.deepEqual(site.languages, ["gu-IN"]);
+    await page.getByText("Edit text", { exact: true }).click();
+    await page.locator(".svw-file textarea").fill("Corrected text");
+    await page.getByText("Save text", { exact: true }).click();
+    await page.getByText("Indexed text saved.").waitFor();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("http://localhost:3000/studio?assistant=one", { waitUntil: "domcontentloaded" });
+    await page.getByText("Edit text", { exact: true }).click();
+    assert.equal(await page.locator(".svw-file textarea").inputValue(), "Corrected text");
+    assert.ok(await page.locator(".svw-file").evaluate(el => el.scrollWidth <= el.clientWidth));
+    await page.locator(".svw-file").getByText("Cancel").click();
+    page.once("dialog", dialog => dialog.accept());
+    await page.locator(".svw-file").getByText("Remove").click();
+    await page.locator(".svw-file").waitFor({ state: "detached" });
+    assert.equal(site.sources.length, 1);
+    console.log("Quick Builder edit and reload passed");
+  } finally {
+    await browser.close();
+  }
+})();

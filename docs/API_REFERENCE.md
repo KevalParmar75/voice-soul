@@ -191,7 +191,7 @@ curl -X POST http://localhost:8000/api/sites \
 
 ### `POST /api/sites/{site_id}/documents`
 
-**Auth required (owner only).** Parses a PDF or image via **Sarvam Document AI** (`POST /doc-ai/v1/job/parse`) and appends it as a new page in the widget's JSON, merging & deduplicating FAQs and keyterms.
+**Auth required (owner only).** Sarvam Document AI extracts text from the PDF or image. Quick Builder saves up to 120,000 extracted characters as a separate document source. Larger results are rejected so you can split the file. Include the optional multipart field `replace_id` with an existing document source ID to replace that file while keeping its enabled or disabled state.
 
 **Request (`multipart/form-data`):**
 
@@ -201,7 +201,7 @@ curl -X POST http://localhost:8000/api/sites \
 
 **Errors:** `400` (empty/invalid/oversized file or no readable text), `403` (not owner), `404` (site not found), `502` (missing `SARVAM_API_KEY` or Document AI failure/timeout).
 
-**Response (`200 OK`):** Updated `SiteRecord` JSON with the new document page (`source_type: "document-ai"`).
+**Response (`200 OK`):** Updated `SiteRecord` JSON with the document indexed in overlapping passages (`source_type: "document-ai"`).
 
 ```bash
 curl -X POST http://localhost:8000/api/sites/my-docs-a1b2c3/documents \

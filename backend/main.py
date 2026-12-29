@@ -16,6 +16,7 @@ import auth
 import database
 import semantic
 import extractor
+import knowledge
 import multilingual
 import retrieval
 import sarvam_client
@@ -81,9 +82,9 @@ class CreateSiteRequest(BaseModel):
     url: str = Field("", max_length=1000)
     description: str = Field("", max_length=1000)
     raw_text: str = Field("", max_length=50000)
-    languages: List[str] = Field(default_factory=lambda: ["en-IN", "hi-IN", "ta-IN"], max_length=12)
+    languages: List[str] = Field(default_factory=lambda: ["en-IN", "hi-IN", "ta-IN"], min_length=1, max_length=12)
     voice: str = Field("ishita_en_customer", max_length=80)
-    greeting: str = Field("Namaste! Ask me anything about this website.", max_length=300)
+    greeting: str = Field("Namaste! Ask me anything about this website.", max_length=350)
     theme_color: str = Field("#FF8A2A", max_length=20)
     position: str = Field("bottom-right", pattern="^(bottom-right|bottom-left)$")
 
@@ -189,10 +190,21 @@ def me(user: Dict = Depends(get_current_user)):
 
 # ---------- Private Owner-Scoped Sites ----------
 
+def builder_text(site):
+    if "raw_text" in site:
+        return site["raw_text"]
+    original = next((src for src in knowledge.sources(site) if src["kind"] == "import"), None)
+    if original and (original.get("meta") or {}).get("fetcher") == "raw-text":
+        return next((p.get("text", "") for p in original["pages"]
+                     if not p.get("url", "").startswith("doc://")), "")
+    return ""
+
+
 @app.get("/api/sites")
 def list_sites(user: Dict = Depends(get_current_user)):
     return {
-        "sites": store.list_sites_for_owner(user["id"]),
+        "sites": [dict(site, sources=studio.view(site)["sources"], raw_text=builder_text(site), recovered_text="raw_text" not in site)
+                  for site in store.list_sites_for_owner(user["id"])],
         "custom_voices": {
             key: voice["name"]
             for key, voice in studio.cloning.catalog(user["id"]).items()
@@ -220,6 +232,17 @@ async def create_site(req: CreateSiteRequest, user: Dict = Depends(get_current_u
     meter.begin(user["id"],"indexes")
     slug = re.sub(r"[^a-z0-9]+", "-", req.name.lower()).strip("-") or "site"
     site_id = f"{slug}-{uuid.uuid4().hex[:6]}"
+    site = await build_site(req, site_id, user)
+    if custom:
+        # Enrollment may have been revoked while the website was being indexed.
+        with studio.lock:
+            voice = studio.cloning.resolve(user["id"], req.voice)
+            site["profile"] = studio.Profile(name=voice["name"], speaker=req.voice).model_dump()
+            return store.save_site(site)
+    return store.save_site(site)
+
+
+async def build_site(req, site_id, user):
     target_url = req.url.strip() or f"https://example.com/{site_id}"
     raw_text = req.raw_text.strip()
     max_pages = min(50, max(1, int(os.getenv("MAX_CRAWL_PAGES", "25"))))
@@ -249,12 +272,13 @@ async def create_site(req: CreateSiteRequest, user: Dict = Depends(get_current_u
         description=req.description.strip() or extracted.get("description", ""),
     )
 
-    site = {
+    return {
         "id": site_id,
         "owner_id": user["id"],
         "is_public_demo": False,
         "name": req.name.strip(),
         "url": req.url.strip(),
+        "raw_text": req.raw_text,
         "description": req.description.strip() or structured.get("tagline", ""),
         "languages": req.languages,
         "voice": req.voice,
@@ -275,28 +299,80 @@ async def create_site(req: CreateSiteRequest, user: Dict = Depends(get_current_u
         "pages": structured.get("pages", []),
         "faqs": structured.get("faqs", []),
     }
-    if custom:
-        # Enrollment may have been revoked while the website was being indexed.
-        with studio.lock:
+
+
+@app.put("/api/sites/{site_id}")
+async def update_site(site_id: str, req: CreateSiteRequest, user: Dict = Depends(get_current_user)):
+    old = studio.owned(site_id, user)
+    if not req.name.strip() or set(req.languages) - multilingual.DEFAULT_SPEAKERS.keys():
+        raise HTTPException(400, "Enter a site name and supported languages.")
+    if req.voice.startswith("custom-"):
+        studio.cloning.resolve(user["id"], req.voice)
+    if old.get("agent") and len(req.name.strip()) > 80:
+        raise HTTPException(400, "Studio agent names are limited to 80 characters.")
+    content_changed = req.url.strip() != old.get("url", "") or req.raw_text != builder_text(old)
+    if content_changed:
+        if "sources" in old and not any(src["kind"] == "import" for src in old["sources"]):
+            raise HTTPException(400, "Edit this assistant's sources in Studio.")
+        meter.begin(user["id"], "indexes")
+        fresh = await build_site(req, site_id, user)
+        if not fresh["pages"]:
+            raise HTTPException(422, "No readable content. Previous index preserved.")
+
+    with studio.lock:
+        site = studio.owned(site_id, user)
+        if site.get("revision") != old.get("revision"):
+            raise HTTPException(409, "Assistant changed. Refresh and retry.")
+        if content_changed:
+            rows = knowledge.sources(site)
+            original = next(src for src in rows if src["kind"] == "import")
+            if "sources" in site or len(rows) > 1:
+                site["sources"] = rows
+                original.update(pages=fresh["pages"], faqs=fresh["faqs"], meta=fresh["meta"],
+                                contact=fresh["contact"], indexed=studio.now())
+                knowledge.rebuild(site)
+            else:
+                for field in ("pages", "faqs", "meta", "keyterms", "description", "contact"):
+                    site[field] = fresh[field]
+                site.pop("sections", None)
+                site.pop("chunks", None)
+            site.update(url=fresh["url"], raw_text=req.raw_text)
+
+        if req.voice.startswith("custom-"):
             voice = studio.cloning.resolve(user["id"], req.voice)
-            site["profile"] = studio.Profile(name=voice["name"], speaker=req.voice).model_dump()
-            return store.save_site(site)
-    return store.save_site(site)
+            if site.get("voice") != req.voice or not site.get("profile"):
+                site["profile"] = studio.Profile(name=voice["name"], speaker=req.voice).model_dump()
+        elif site.get("profile") and site["voice"] != req.voice:
+            site["profile"].update(speaker=req.voice, name=req.voice.split("_")[0].title())
+        site.update(name=req.name.strip(), languages=req.languages, voice=req.voice,
+                    greeting=req.greeting, theme_color=req.theme_color, position=req.position)
+        if site.get("agent"):
+            agent = site["agent"]
+            agent.update(name=site["name"], languages=req.languages, welcome=req.greeting)
+            for key in ("default", "greeting_language"):
+                if agent.get(key) not in req.languages:
+                    agent[key] = req.languages[0]
+        if site.get("widget"):
+            site["widget"].update(primary=req.theme_color, position=req.position)
+        studio.commit(site, "Updated in Quick Builder")
+        return dict(site, sources=studio.view(site)["sources"])
 
 
 @app.post("/api/sites/{site_id}/documents")
 async def upload_document(
     site_id: str,
     file: UploadFile = File(...),
+    replace_id: Optional[str] = Form(None),
     user: Dict = Depends(get_current_user),
 ):
-    """Parse a PDF/image/brochure via Sarvam Document AI and append it as a clean page in the site's JSON."""
+    """Index a PDF or image as a separate, removable document source."""
     site = store.get_site(site_id)
     if not site:
         raise HTTPException(status_code=404, detail="Site not found")
     if site.get("owner_id") != user["id"]:
         raise HTTPException(status_code=403, detail="You do not have access to this widget.")
 
+    old = studio.document_source(site, replace_id) if replace_id else None
     meter.begin(user["id"],"indexes")
     file_bytes = await file.read(15 * 1024 * 1024 + 1)
     try:
@@ -319,53 +395,18 @@ async def upload_document(
     except Exception as exc:
         raise HTTPException(status_code=502, detail="Document processing failed")
 
-    if not doc_text:
-        raise HTTPException(status_code=400, detail="Could not extract any readable text from the document.")
+    if not doc_text.strip():
+        raise HTTPException(400, "Could not extract any readable text from the document.")
+    if len(doc_text) > 120000:
+        raise HTTPException(400, "Document exceeds 120,000 extracted characters. Split it into smaller files.")
 
-    doc_title = re.sub(r"\.[^.]+$", "", safe_name).replace("_", " ").replace("-", " ").strip()
-    if "sources" in site:
-        src = studio.entry("document", doc_title or safe_name, doc_text[:6000])
-        studio.index(site, src, user, counted=True)
-        return store.get_site(site_id)
-
-    raw_doc_page = {
-        "url": f"doc://{safe_name}",
-        "title": doc_title or "Uploaded Document",
-        "content": doc_text[:6000],
-        "source_type": "document-ai",
-        "faq_candidates": [],
-    }
-    structured = await sarvam_client.structure_pages(
-        site_name=site["name"],
-        url=raw_doc_page["url"],
-        raw_pages=[raw_doc_page],
-        contact=site.get("contact"),
-    )
-
-    with studio.lock:
-        current = studio.owned(site_id, user)
-        if "sources" in current:
-            src = studio.entry("document", doc_title or safe_name, doc_text[:6000])
-            studio.index(current, src, user, counted=True)
-            return store.get_site(site_id)
-        site = current
-        return _append_document(site, structured)
-
-
-def _append_document(site, structured):
-    pages = list(site.get("pages") or [])
-    new_page = structured["pages"][0]
-    new_page["id"] = f"p{len(pages) + 1}"
-    pages.append(new_page)
-    site["pages"] = pages
-
-    merged_faqs = list(site.get("faqs") or []) + structured.get("faqs", [])
-    site["faqs"] = sarvam_client.dedupe_faqs(merged_faqs)
-    site["keyterms"] = list(dict.fromkeys(list(site.get("keyterms") or []) + [new_page["title"]]))[:40]
-
-    site.pop("sections", None)
-    site.pop("chunks", None)
-    return store.save_site(site)
+    # Keep exact OCR text, including numbers and addresses a summary may omit.
+    src = studio.entry("document", safe_name, doc_text, replace_id or None)
+    if old:
+        src["enabled"] = old["enabled"]
+    src["pages"][0]["source_type"] = "document-ai"
+    studio.index(site, src, user, replace=bool(old), counted=True)
+    return store.get_site(site_id)
 
 
 @app.delete("/api/sites/{site_id}")
@@ -515,8 +556,11 @@ async def voice_ask(
     else:
         raise HTTPException(status_code=400, detail="Provide either audio file or text_query")
 
-    if agent and detected_lang not in site["languages"]:
-        detected_lang, lang_source = agent["default"], "assistant default"
+    # The question can be in a different language from the selected reply.
+    enabled = site.get("languages") or list(multilingual.DEFAULT_SPEAKERS)
+    reply_lang = requested_lang if requested_lang in enabled else detected_lang
+    if reply_lang not in enabled:
+        reply_lang = agent.get("default") or enabled[0]
     if agent.get("unknown") == "Abstain":
         contact, has_contact = {}, False
 
@@ -542,7 +586,7 @@ async def voice_ask(
             "original_transcript": transcript,
             "translated_query": translated_query,
             "requested_language": requested_lang,
-            "language_code": detected_lang,
+            "language_code": reply_lang,
             "detected_language": detected_lang,
             "language_source": lang_source,
             "answer": answer,
@@ -565,11 +609,11 @@ async def voice_ask(
     # 2. Deterministic prompt-injection guard before touching Prism / LLM
     is_injected, _inj_reason = retrieval.detect_prompt_injection(transcript)
     if is_injected:
-        answer = multilingual.localized_message("injection", detected_lang, site["name"])
+        answer = multilingual.localized_message("injection", reply_lang, site["name"])
         t_tts = time.perf_counter()
         audio_b64, tts_err = await synthesize(
             text=answer,
-            language_code=detected_lang,
+            language_code=reply_lang,
             speaker=site.get("voice", "ishita_en_customer"), **voice_args,
         )
         stage_ms["tts"] = int((time.perf_counter() - t_tts) * 1000)
@@ -618,11 +662,11 @@ async def voice_ask(
     translated_query, prism = await asyncio.gather(timed_translate(), timed_prism())
 
     if not prism.get("in_scope", True):
-        answer = multilingual.localized_message("no_evidence", detected_lang, site["name"])
+        answer = multilingual.localized_message("no_evidence", reply_lang, site["name"])
         t_tts = time.perf_counter()
         audio_b64, tts_err = await synthesize(
             text=answer,
-            language_code=detected_lang,
+            language_code=reply_lang,
             speaker=site.get("voice", "ishita_en_customer"), **voice_args,
         )
         stage_ms["tts"] = int((time.perf_counter() - t_tts) * 1000)
@@ -665,11 +709,11 @@ async def voice_ask(
         stage_ms["semantic_match"] = int((time.perf_counter() - t_match) * 1000)
 
     if not sections and not faqs and not (wants_contact and has_contact):
-        answer = agent.get("fallback") or multilingual.localized_message("no_evidence", detected_lang, site["name"], contact)
+        answer = agent.get("fallback") or multilingual.localized_message("no_evidence", reply_lang, site["name"], contact)
         t_tts = time.perf_counter()
         audio_b64, tts_err = await synthesize(
             text=answer,
-            language_code=detected_lang,
+            language_code=reply_lang,
             speaker=site.get("voice", "ishita_en_customer"), **voice_args,
         )
         stage_ms["tts"] = int((time.perf_counter() - t_tts) * 1000)
@@ -702,7 +746,7 @@ async def voice_ask(
     raw_answer = await sarvam_client.generate_answer(
         site_name=site["name"],
         query=transcript,
-        language_code=detected_lang,
+        language_code=reply_lang,
         chunks=sections,
         **({"product_help": True} if product_help else {}),
         faqs=faqs,
@@ -715,7 +759,7 @@ async def voice_ask(
 
     abstained = raw_answer.strip() == "[ABSTAIN]" or "[ABSTAIN]" in raw_answer
     if abstained:
-        answer = agent.get("fallback") or multilingual.localized_message("no_evidence", detected_lang, site["name"], contact)
+        answer = agent.get("fallback") or multilingual.localized_message("no_evidence", reply_lang, site["name"], contact)
         citations: List[Dict] = []
     else:
         answer = raw_answer
@@ -725,7 +769,7 @@ async def voice_ask(
     t_tts = time.perf_counter()
     audio_b64, tts_err = await synthesize(
         text=answer,
-        language_code=detected_lang,
+        language_code=reply_lang,
         speaker=site.get("voice", "ishita_en_customer"), **voice_args,
     )
     stage_ms["tts"] = int((time.perf_counter() - t_tts) * 1000)

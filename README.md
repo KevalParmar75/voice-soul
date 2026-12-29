@@ -108,6 +108,8 @@ Open [Voice Soul](http://localhost:3000) or [the sample widget](http://localhost
 
 Use [Quick Builder](https://voicesoul.runs-on.dev/builder) for a first widget. Choose **Continue in Studio** to edit the same assistant, or start in [Studio](https://voicesoul.runs-on.dev/studio). Sign in, then create an assistant or choose one from Overview. For local development use the same routes on `http://localhost:3000`.
 
+In Quick Builder, select a saved widget to restore its content and settings. **Save changes** keeps its existing ID. **New widget** starts a blank form. Older widgets may show a recovered summary if the original pasted text was never stored. If you change languages, color, position or greeting in a static embed, replace the snippet on your site with the updated one.
+
 | Studio | What to do |
 | --- | --- |
 | Content | Add a public URL, enter FAQs or upload a PDF, DOCX, TXT, Markdown or CSV file. Select a saved website or text source to restore its fields. **Save changes** updates it in place. Choose **Add another source** for a blank form. Quick Builder imports are read-only snapshots. |
@@ -194,7 +196,7 @@ If your own website switches users without reloading the page, connect the [widg
 | Speech-to-Text (STT) | `saaras:v4` (`POST /speech-to-text`, `mode="transcribe"`) | Transcribes visitor audio with optional site-specific `keyterms` prompting (up to 50 terms, <= 64 chars each; auto-retries without keyterms on error). |
 | Cross-lingual Translation | `mayura:v1` (`POST /translate`, `mode="modern-colloquial"`) | Translates non-English queries to `en-IN` in parallel with Prism triage to boost retrieval against English websites. |
 | System-1 Triage & Guardrail | `sarvam-prism` (`POST /v2/systemone`) | Fast scope check, intent classification (`info`, `pricing`, `contact`, `support`, `off_topic`), and human-escalation detection (`needs_human`). |
-| Page Structuring | `sarvam-105b` (`POST /v2/chat/completions`) | Normalizes each crawled page or Document AI output into deduplicated JSON (`title`, `category`, `summary`, `key_points`, `keywords`, `faqs`). |
+| Page Structuring | `sarvam-105b` (`POST /v2/chat/completions`) | Structures crawled pages into summaries, key points, keywords and FAQs. Uploaded documents keep their extracted text in searchable passages. |
 | Voice Q&A Generation | `sarvam-105b-conversations` (`POST /v2/chat/completions`) | Uses retrieved evidence and recent messages. Regular answers target 1 to 3 sentences. Homepage walkthroughs can use up to six short steps. The model is instructed to return `[ABSTAIN]` when evidence is insufficient. |
 | Text-to-Speech (TTS) | `bulbul:v4-flash` (`POST /text-to-speech`) | Synthesizes base64 WAV audio using language-matched speakers (`multilingual.resolve_speaker`). |
 | Document Parsing | Document AI (`POST /doc-ai/v1/job/parse`) | Asynchronous PDF/image parsing polled via `/status` and `/results` for Builder uploads. |
