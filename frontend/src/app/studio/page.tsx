@@ -195,7 +195,13 @@ function Workspace() {
   const [collapsed, collapse] = useState(false);
   const [cloneMode, setCloneMode] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [notice, tell] = useState("");
+  const [notice, setNotice] = useState<{ text: string; tone: "info" | "error" }>({
+    text: "",
+    tone: "info",
+  });
+  function tell(text: string, tone: "info" | "error" = "info") {
+    setNotice({ text, tone });
+  }
   const [progress, report] = useState<number>();
   const [result, show] = useState<Result>();
   const [sourceId, selectSource] = useState<string>();
@@ -240,7 +246,7 @@ function Workspace() {
           } else if (intent === "create" || requested) go(0);
         }
       })
-      .catch((e) => tell(e.message));
+      .catch((e) => setNotice({ text: e.message, tone: "error" }));
     return () => {
       active = false;
     };
@@ -291,14 +297,18 @@ function Workspace() {
         choose(payload.id);
         go(cloneMode ? 1 : 0);
       }
-      tell(message);
+      const failedSource =
+        method === "POST" && url.endsWith("/sources")
+          ? (payload.sources?.at(-1) as Source | undefined)?.error
+          : "";
+      tell(failedSource || message, failedSource ? "error" : "info");
       return payload;
     } catch (e) {
       if (method === "DELETE")
         await read()
           .then(setData)
           .catch(() => {});
-      tell(e instanceof Error ? e.message : "Please retry.");
+      tell(e instanceof Error ? e.message : "Please retry.", "error");
     } finally {
       clearInterval(timer);
       report(undefined);
@@ -333,7 +343,12 @@ function Workspace() {
       } else if (ok && !source) selectSource(ok.sources.at(-1)?.id);
     });
   }
-  if (!data) return <p role="status">{notice || "Loading assistants…"}</p>;
+  if (!data)
+    return (
+      <p role={notice.tone === "error" ? "alert" : "status"}>
+        {notice.text || "Loading assistants…"}
+      </p>
+    );
   return (
     <>
       <aside
@@ -586,12 +601,15 @@ function Workspace() {
                       : "Start with a name. You can add knowledge and choose a voice next."}
               </p>
             </header>
-            <div className="feedback" role="status">
+            <div
+              className={`feedback${notice.tone === "error" ? " is-error" : ""}`}
+              role={notice.tone === "error" ? "alert" : "status"}
+            >
               {busy
                 ? progress != null
                   ? "Crawling page " + progress + "…"
                   : "Working…"
-                : notice}
+                : notice.text}
             </div>
             <fieldset disabled={busy}>
               {!site ? (

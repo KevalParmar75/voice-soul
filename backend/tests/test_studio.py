@@ -132,6 +132,64 @@ class StudioTest(unittest.TestCase):
             )
             self.assertFalse(store.get_site(self.id)["pages"])
 
+    def test_empty_crawl_returns_guidance(self):
+        empty = {
+            "pages": [],
+            "pages_discovered": 1,
+            "pages_crawled": 0,
+            "page_urls": [],
+            "sitemap_found": False,
+            "fetcher": "scrapling",
+            "contact": {"email": None, "socials": {}},
+        }
+        with (
+            patch("sarvam_client.get_api_key", return_value=None),
+            patch("security.validate_public_url", side_effect=lambda x: x),
+            patch("extractor.crawl_website", return_value=empty),
+        ):
+            res = self.client.post(
+                "/api/sites",
+                json=dict(name="EmptySite", url="https://example.org/"),
+            )
+            self.assertEqual(res.status_code, 422)
+            self.assertIn("didn't return", res.json()["detail"].lower())
+            self.assertIn("Or paste content", res.json()["detail"])
+
+            builder_site = self.client.post(
+                "/api/sites",
+                json=dict(name="InitialSite", raw_text="Initial info."),
+            ).json()
+            updated = self.client.put(
+                "/api/sites/" + builder_site["id"],
+                json=dict(name="InitialSite", url="https://example.org/"),
+            )
+            self.assertEqual(updated.status_code, 422)
+            self.assertIn("didn't return", updated.json()["detail"].lower())
+            self.assertIn("Previous index preserved", updated.json()["detail"])
+
+        with (
+            patch("security.validate_public_url", side_effect=lambda x: x),
+            patch(
+                "knowledge.crawl",
+                side_effect=lambda src, _cb: src.update(pages=[], report=[]),
+            ),
+        ):
+            res = self.client.post(
+                self.path + "/sources",
+                json=dict(kind="website", url="https://example.org/", name="Empty"),
+            )
+            self.assertEqual(res.status_code, 200)
+            src = res.json()["sources"][0]
+            self.assertIn("didn't return", src["error"].lower())
+            self.assertIn("Manual", src["error"])
+
+            reindex = self.client.post(
+                self.path + "/sources/" + src["id"],
+                json=dict(action="reindex"),
+            )
+            self.assertEqual(reindex.status_code, 422)
+            self.assertIn("Previous index preserved", reindex.json()["detail"])
+
     def test_long_site_page_survives_reload_and_late_question(self):
         import httpx
         url = "https://example.org/"

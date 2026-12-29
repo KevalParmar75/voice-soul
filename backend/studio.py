@@ -188,7 +188,7 @@ def index(site, src, user, replace=False, counted=False):
     src["error"] = (
         ""
         if src["pages"]
-        else "No readable pages. Check URL, redirects and robots rules."
+        else "Crawling didn't return any readable content. Check the URL, or add your content manually using Manual, FAQ, or Document."
     )
     if src["error"] and replace:
         raise HTTPException(422, src["error"] + " Previous index preserved.")

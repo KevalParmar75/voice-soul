@@ -245,7 +245,11 @@ function BuilderWorkspace() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.detail || "Could not save widget.");
+        const msg =
+          typeof data.detail === "string"
+            ? data.detail
+            : data.detail?.[0]?.msg || "Could not save widget.";
+        throw new Error(msg);
       }
       const saved = { ...data, recovered_text: data.raw_text == null, raw_text: data.raw_text ?? rawText };
       setSites((list) => [saved, ...list.filter((site) => site.id !== saved.id)]);

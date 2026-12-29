@@ -179,6 +179,16 @@
   border-radius: 10px;
   z-index: 2;
 }
+.studio .feedback.is-error:not(:empty) {
+  color: #b42318;
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+}
+[data-svw-mode="dark"] .studio .feedback.is-error:not(:empty) {
+  color: #fda29b;
+  background: rgb(180 35 24 / 18%);
+  border-color: rgb(249 112 102 / 40%);
+}
 .studio summary {
   cursor: pointer;
 }

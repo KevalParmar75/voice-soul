@@ -256,7 +256,15 @@ async def build_site(req, site_id, user):
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Failed to extract URL: {exc}")
+            raise HTTPException(
+                status_code=400,
+                detail=f"Crawling didn't return any content from that website ({exc}). Please paste your content in the \"Or paste content\" field instead.",
+            )
+        if not extracted.get("pages"):
+            raise HTTPException(
+                status_code=422,
+                detail="Crawling didn't return any readable content from that website. Please paste your content in the \"Or paste content\" field instead.",
+            )
     else:
         extracted = extractor.extract_from_raw_text(
             req.description or f"{req.name} website information.",
@@ -315,9 +323,17 @@ async def update_site(site_id: str, req: CreateSiteRequest, user: Dict = Depends
         if "sources" in old and not any(src["kind"] == "import" for src in old["sources"]):
             raise HTTPException(400, "Edit this assistant's sources in Studio.")
         meter.begin(user["id"], "indexes")
-        fresh = await build_site(req, site_id, user)
+        try:
+            fresh = await build_site(req, site_id, user)
+        except HTTPException as exc:
+            if exc.status_code == 422 and "Previous index preserved." not in str(exc.detail):
+                raise HTTPException(422, f"{exc.detail} Previous index preserved.")
+            raise
         if not fresh["pages"]:
-            raise HTTPException(422, "No readable content. Previous index preserved.")
+            raise HTTPException(
+                422,
+                "Crawling didn't return any readable content from that website. Please paste your content in the \"Or paste content\" field or upload a document instead. Previous index preserved.",
+            )
 
     with studio.lock:
         site = studio.owned(site_id, user)
