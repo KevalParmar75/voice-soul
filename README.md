@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://voicesoul.runs-on.dev/"><img src="docs/header/open.svg" alt="Open Voice Soul"></a>
   <a href="https://voicesoul.runs-on.dev/demo"><img src="docs/header/live.svg" alt="Try live demo"></a>
-  <a href="https://x.com/keval277/status/2137540749642371269?Ow=F0yrBGqiagx4kZ36L3E&amp;s=20"><img src="docs/header/video.svg" alt="Watch on X"></a>
+  <a href="https://youtu.be/gJwTWEtKt5I"><img src="docs/header/video.svg" alt="Watch on YouTube"></a>
   <a href="#local-setup"><img src="docs/header/setup.svg" alt="Local setup"></a>
 </p>
 
