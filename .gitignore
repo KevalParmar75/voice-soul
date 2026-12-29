@@ -40,6 +40,7 @@ Thumbs.db
 
 # Product launch film studio & video files
 voice-soul-film/
+voice-soul-launch/
 *.mp4
 *.webm
 *.mov

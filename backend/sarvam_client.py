@@ -459,6 +459,8 @@ async def generate_answer(
     if not api_key:
         if not chunks and not faqs:
             return "[ABSTAIN]"
+        if chunks and chunks[0].get("page_wise"):
+            return f"Based on {site_name}: {chunks[0]['text']}"
         snippet = (chunks[0].get("summary") or chunks[0].get("text")) if chunks else faqs[0]["a"]
         return f"Based on {site_name}: {snippet}"
 

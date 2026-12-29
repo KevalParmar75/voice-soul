@@ -350,6 +350,16 @@ def retrieve(
     }
 
 
+def page_evidence(item: Dict, query: str, limit: int = 1200) -> str:
+    """Choose context after ranking the whole page, keeping its URL and title."""
+    text = item.get("text") or item.get("summary", "")
+    if not item.get("page_wise") or len(text) <= limit:
+        return text
+    terms = set(tokenize(query))
+    windows = (text[i:i + limit] for i in range(0, len(text), limit // 2))
+    return max(windows, key=lambda part: len(terms.intersection(tokenize(part))))
+
+
 def filter_used_citations(
     items: List[Dict],
     answer: str,

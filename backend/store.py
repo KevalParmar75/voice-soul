@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Tuple
 
 import retrieval
 import database
+import knowledge
 
 DATA_DIR = Path(__file__).parent / "data"
 SITES_DIR = DATA_DIR / "sites"
@@ -862,6 +863,11 @@ def _load_all() -> List[Dict]:
 
 def _with_compat_chunks(site: Dict) -> Dict:
     """Keep `sections` & `chunks` populated cleanly from page-wise `pages` for UI compatibility."""
+    if site.get("sources") and site.get("page_index_version") != 2:
+        # Reuse saved crawl snapshots without fetching URLs or changing storage on read.
+        from copy import deepcopy
+        site = deepcopy(site)
+        knowledge.rebuild(site)
     if "pages" in site and site["pages"]:
         site = dict(site)
         if not site.get("sections"):

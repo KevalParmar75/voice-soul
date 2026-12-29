@@ -825,7 +825,9 @@ function Workspace() {
                                 : s.enabled
                                   ? "Enabled"
                                   : "Disabled"}{" "}
-                              · {s.count} chunks ·{" "}
+                              · {s.count} {s.kind === "website" || s.kind === "import"
+                                ? (s.count === 1 ? "page" : "pages")
+                                : (s.count === 1 ? "passage" : "passages")} ·{" "}
                               {s.indexed
                                 ? new Date(s.indexed).toLocaleString()
                                 : s.error

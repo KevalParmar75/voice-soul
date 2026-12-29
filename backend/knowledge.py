@@ -120,7 +120,7 @@ def crawl(src, progress):
             page = extractor._parse_page(res.text, url)
             if depth < src["depth"] and "nofollow" not in flags:
                 queue.extend((link, depth + 1) for link in page["internal_links"][:100])
-            text = "\n".join(page["lines"])[:16000]
+            text = page["page_text"][:16000]
             if "noindex" in flags or not text or text in hashes:
                 continue
             hashes.add(text)
@@ -186,6 +186,7 @@ def sources(site):
 
 
 def rebuild(site):
+    site["page_index_version"] = 2
     site.update(pages=[], faqs=[], keyterms=[], contact={}, meta={}, description="")
     for field in ("sections", "chunks"):
         site.pop(field, None)
@@ -218,6 +219,12 @@ def rebuild(site):
             if page.get("socials"):
                 site["contact"].setdefault("socials", {}).update(page["socials"])
             text = page.get("text") or page.get("summary") or ""
+            if src["kind"] in ("website", "import") and url.startswith(("http://", "https://")):
+                item = dict(page, id=f"p{len(site['pages']) + 1}", text=text, page_wise=True)
+                item["summary"] = page.get("summary") or text[:360]
+                site["pages"].append(item)
+                src["count"] += 1
+                continue
             for i in range(0, max(1, len(text)), 1000):
                 # Keep contact details intact across document chunk boundaries.
                 start = max(0, i - 160) if src["kind"] == "document" else i

@@ -747,7 +747,10 @@ async def voice_ask(
         site_name=site["name"],
         query=transcript,
         language_code=reply_lang,
-        chunks=sections,
+        chunks=[
+            dict(item, text=retrieval.page_evidence(item, retrieval_query))
+            if item.get("page_wise") else item for item in sections
+        ],
         **({"product_help": True} if product_help else {}),
         faqs=faqs,
         contact=contact,

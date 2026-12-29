@@ -358,6 +358,8 @@ def _parse_page(html: str, url: str) -> Dict:
             internal_links.append(_normalize_url(abs_url))
 
     for tag in soup(BOILERPLATE_TAGS):
+        if tag.name == "aside" and tag.find(["dl", "table", "address"]):
+            continue
         tag.decompose()
     for hidden in soup.select("[aria-hidden='true']"):
         hidden.decompose()
@@ -393,6 +395,7 @@ def _parse_page(html: str, url: str) -> Dict:
         "socials": socials,
         "internal_links": internal_links,
         "lines": raw_lines,
+        "page_text": _clean_text(root.get_text(" ", strip=True)),
         "faq_candidates": faq_candidates,
     }
 

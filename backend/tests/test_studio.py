@@ -132,6 +132,33 @@ class StudioTest(unittest.TestCase):
             )
             self.assertFalse(store.get_site(self.id)["pages"])
 
+    def test_long_site_page_survives_reload_and_late_question(self):
+        import httpx
+        url = "https://example.org/"
+        html = "<main><p>" + "General terms. " * 400 + "</p><aside><dl><dt>Refund window</dt><dd>37 days</dd></dl></aside></main>"
+        def fetch(target, **kwargs):
+            return httpx.Response(200, request=httpx.Request("GET", target),
+                                 text="" if target.endswith("robots.txt") else html,
+                                 headers={"content-type": "text/html"})
+        with patch("security.safe_httpx_get", fetch), patch("security.validate_public_url", side_effect=lambda x: x):
+            result = self.client.post(self.path + "/sources", json=dict(
+                kind="website", url=url, name="Shop", depth=0)).json()
+        self.assertEqual(result["sources"][0]["count"], 1)
+        site = store.get_site(self.id)
+        self.assertEqual(len(site["pages"]), 1)
+        self.assertIn("37 days", site["pages"][0]["text"])
+        # Simulate a pre-upgrade materialized index alongside the saved crawl.
+        site.pop("page_index_version")
+        site["pages"] = [dict(url=url, text="General terms.")] * 6
+        store.save_site(site)
+        store._site_cache.clear()
+        self.assertEqual(len(store.get_site(self.id)["pages"]), 1)
+        with patch("sarvam_client.get_api_key", return_value=None), patch("semantic.augment"):
+            answer = self.client.post("/api/voice-ask", data=dict(
+                site_id=self.id, text_query="How long is the refund window?")).json()
+        self.assertIn("37 days", answer["answer"])
+        self.assertEqual(answer["citations"][0]["url"], url)
+
     def test_profile(self):
         profile = dict(name="Support", speaker="simran_en_customer", pace=1.2)
         self.assertEqual(

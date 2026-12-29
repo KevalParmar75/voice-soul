@@ -332,6 +332,12 @@ export default function PreviewSitePage() {
                               <Text type="supporting" color="secondary">
                                 {sec.summary || sec.text}
                               </Text>
+                              {sec.text && sec.summary && sec.text !== sec.summary && (
+                                <details>
+                                  <summary>View indexed text</summary>
+                                  <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{sec.text}</p>
+                                </details>
+                              )}
 
                               {sec.facts && sec.facts.length > 0 && (
                                 <>
